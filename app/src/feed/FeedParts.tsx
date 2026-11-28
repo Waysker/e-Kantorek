@@ -7,6 +7,7 @@ import { tr } from "../i18n";
 import { textStyles } from "../theme/text";
 import { colors, themedStyles } from "../theme/theme";
 import { tokens } from "../theme/tokens";
+import { Avatar } from "../ui/Avatar";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
 import { Icon } from "../ui/Icon";
@@ -353,6 +354,7 @@ export function PostCard({
   const content = (
     <>
       <View style={styles.header}>
+        <Avatar name={post.authorName} url={post.authorAvatarUrl} size="sm" />
         <View style={styles.headerText}>
           <Text style={styles.author}>{post.authorName}</Text>
           <Text style={styles.meta}>

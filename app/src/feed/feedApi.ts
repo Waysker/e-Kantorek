@@ -2,6 +2,7 @@
 // through the RPCs of migration 035; files go to the private Storage bucket
 // "feed" under "<user id>/<random>/<name>" and are shown via signed URLs.
 import { supabaseAuthClient } from "../auth/supabaseAuthClient";
+import { signAvatarPaths } from "../profile/avatarApi";
 
 export type FeedAttachment = {
   id: string;
@@ -30,6 +31,10 @@ export type FeedPost = {
   id: string;
   authorId: string | null;
   authorName: string;
+  /** Profile photo path (migration 039), null without an account or photo. */
+  authorAvatarPath?: string | null;
+  /** Signed URL of the photo, filled by withSignedUrls / getPost. */
+  authorAvatarUrl?: string;
   body: string;
   createdAt: string;
   editedAt: string | null;
@@ -49,6 +54,10 @@ export type FeedComment = {
   id: string;
   authorId: string | null;
   authorName: string;
+  /** Profile photo path (migration 039), null without an account or photo. */
+  authorAvatarPath?: string | null;
+  /** Signed URL of the photo, filled by withSignedUrls / getPost. */
+  authorAvatarUrl?: string;
   body: string;
   createdAt: string;
   editedAt: string | null;
@@ -86,6 +95,11 @@ function fail(error: { message?: string } | null, fallback: string): never {
 }
 
 async function withSignedUrls(posts: FeedPost[]): Promise<FeedPost[]> {
+  const avatarUrls = await signAvatarPaths(posts.map((post) => post.authorAvatarPath));
+  posts = posts.map((post) => ({
+    ...post,
+    authorAvatarUrl: post.authorAvatarPath ? avatarUrls.get(post.authorAvatarPath) : undefined,
+  }));
   const paths = posts.flatMap((post) => post.attachments.map((attachment) => attachment.path));
   if (paths.length === 0) {
     return posts;
@@ -120,7 +134,15 @@ export async function getPost(postId: string): Promise<{ post: FeedPost | null; 
   }
   const result = (data ?? {}) as { post: FeedPost | null; comments: FeedComment[] | null };
   const [post] = result.post ? await withSignedUrls([result.post]) : [null];
-  return { post: post ?? null, comments: result.comments ?? [] };
+  const comments = result.comments ?? [];
+  const avatarUrls = await signAvatarPaths(comments.map((comment) => comment.authorAvatarPath));
+  return {
+    post: post ?? null,
+    comments: comments.map((comment) => ({
+      ...comment,
+      authorAvatarUrl: comment.authorAvatarPath ? avatarUrls.get(comment.authorAvatarPath) : undefined,
+    })),
+  };
 }
 
 function safeFileName(name: string): string {
