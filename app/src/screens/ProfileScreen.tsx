@@ -3,7 +3,7 @@ import { ActivityIndicator, Platform, Pressable, ScrollView, Text, View, useWind
 
 import type { ForumIdentity } from "../domain/forumIdentity";
 import type { AppNotification, UserProfile } from "../domain/models";
-import { clearMyAvatar, getMyAvatarUrl, pickImage, prepareAvatar, setMyAvatar } from "../profile/avatarApi";
+import { clearMyAvatar, getMyAvatarUrl, peekMyAvatarUrl, pickImage, prepareAvatar, setMyAvatar } from "../profile/avatarApi";
 import type { PushNotifications } from "../push/usePushNotifications";
 import { tr } from "../i18n";
 import { colors, themedStyles, useTheme, type ThemePreference } from "../theme/theme";
@@ -45,8 +45,10 @@ function formatNotificationKindLabel(kind: AppNotification["kind"]) {
 }
 
 /** Ja → profile photo (Partytura → Profile photo): load, change, remove. */
-function useMyAvatar(enabled: boolean) {
-  const [url, setUrl] = useState<string | null>(null);
+function useMyAvatar(owner: string | null | undefined) {
+  const enabled = Boolean(owner);
+  // The photo last seen on this device shows at once; the server confirms it.
+  const [url, setUrl] = useState<string | null>(() => peekMyAvatarUrl(owner));
   const [busy, setBusy] = useState<"upload" | "remove" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -55,7 +57,7 @@ function useMyAvatar(enabled: boolean) {
       return;
     }
     let cancelled = false;
-    void getMyAvatarUrl().then((next) => {
+    void getMyAvatarUrl(owner).then((next) => {
       if (!cancelled) {
         setUrl(next);
       }
@@ -63,7 +65,7 @@ function useMyAvatar(enabled: boolean) {
     return () => {
       cancelled = true;
     };
-  }, [enabled]);
+  }, [enabled, owner]);
 
   async function change() {
     const file = await pickImage();
@@ -73,7 +75,7 @@ function useMyAvatar(enabled: boolean) {
     setBusy("upload");
     setError(null);
     try {
-      setUrl(await setMyAvatar(await prepareAvatar(file)));
+      setUrl(await setMyAvatar(await prepareAvatar(file), owner));
     } catch (reason) {
       setError((reason as Error).message || tr("Nie udało się zapisać zdjęcia.", "Could not save the photo."));
     } finally {
@@ -85,7 +87,7 @@ function useMyAvatar(enabled: boolean) {
     setBusy("remove");
     setError(null);
     try {
-      await clearMyAvatar();
+      await clearMyAvatar(owner);
       setUrl(null);
     } catch (reason) {
       setError((reason as Error).message || tr("Nie udało się usunąć zdjęcia.", "Could not remove the photo."));
@@ -148,7 +150,7 @@ export function ProfileScreen({
   const showPushRow = Boolean(pushNotifications && pushNotifications.state !== "unsupported");
   // Picking a photo uses the browser's file input; the app is web-first.
   const canEditPhoto = Platform.OS === "web";
-  const avatar = useMyAvatar(Boolean(signedInEmail));
+  const avatar = useMyAvatar(signedInEmail);
 
   return (
     <ScrollView
