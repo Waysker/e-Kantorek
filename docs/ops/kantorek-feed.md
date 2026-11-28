@@ -82,3 +82,18 @@ plik na orbit do `/tmp` i `psql` jako `postgres` (instrukcja w nagłówku skrypt
 nie przeniesiemy (na zrzutach są tylko podglądy); dodaje się je ręcznie albo pomija. Długie
 linki przepisane ze zrzutu sprawdzić po imporcie. Pierwszy wpis tą drogą: „[warsztaty 2026]”
 Ani Raczkowskiej, 2026-11-28. Taniej robić to w osobnej, krótkiej sesji (np. Sonnet).
+
+## Zdjęcia profilowe (awatary)
+
+Migracja `039_profile_avatars.sql` (jako `postgres`): tabela `profile_avatars` (zapis tylko przez
+RPC `set_my_avatar` / `clear_my_avatar`, odczyt `get_my_avatar`) i `authorAvatarPath` w JSON-ach
+wpisów i komentarzy. Migracja `040_avatars_storage.sql` (jako `supabase_admin`): prywatny bucket
+`avatars` (do 1 MB, JPEG/PNG/WebP), każdy zapisuje i usuwa tylko w folderze `<uid>/`, czytają
+wszyscy zalogowani; aplikacja pokazuje zdjęcia przez podpisane linki (1 h). Prywatny, a nie
+publiczny, bo to zdjęcia członków: nie powinny być dostępne poza aplikacją. Aplikacja wysyła
+kwadrat 256 px JPEG. Zdjęć z Facebooka nie przenosimy.
+
+Wdrożenie (najpierw baza, potem front):
+
+    sudo docker exec -i supabase-db psql -U postgres -d postgres -v ON_ERROR_STOP=1 < /home/waysker/e-Kantorek-sync/app/supabase/migrations/039_profile_avatars.sql
+    sudo docker exec -i supabase-db psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 < /home/waysker/e-Kantorek-sync/app/supabase/migrations/040_avatars_storage.sql

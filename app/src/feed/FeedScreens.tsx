@@ -7,6 +7,7 @@ import { tr } from "../i18n";
 import { textStyles } from "../theme/text";
 import { colors, themedStyles } from "../theme/theme";
 import { tokens } from "../theme/tokens";
+import { Avatar } from "../ui/Avatar";
 import { Button } from "../ui/Button";
 import { Card, listRowStyles } from "../ui/Card";
 import { EmptyState } from "../ui/EmptyState";
@@ -319,64 +320,67 @@ export function FeedPostScreen({
         <Card variant="list">
           {comments.map((item, index) => (
             <View key={item.id} style={[styles.comment, index > 0 && listRowStyles.divider]}>
-              <Text style={styles.commentAuthor}>
-                {item.authorName}
-                <Text style={styles.meta}>
-                  {"  "}
-                  {formatRelativeLabel(item.createdAt)}
-                  {item.editedAt ? tr(" · edytowany", " · edited") : ""}
+              <Avatar name={item.authorName} url={item.authorAvatarUrl} size="sm" />
+              <View style={styles.commentContent}>
+                <Text style={styles.commentAuthor}>
+                  {item.authorName}
+                  <Text style={styles.meta}>
+                    {"  "}
+                    {formatRelativeLabel(item.createdAt)}
+                    {item.editedAt ? tr(" · edytowany", " · edited") : ""}
+                  </Text>
                 </Text>
-              </Text>
-              {editingComment?.id === item.id ? (
-                <>
-                  <TextField
-                    value={editingComment.body}
-                    onChangeText={(body) => setEditingComment({ id: item.id, body })}
-                    multiline
-                    accessibilityLabel={tr("Treść komentarza", "Comment text")}
-                  />
-                  <View style={styles.actionsRow}>
-                    <Button label={tr("Anuluj", "Cancel")} variant="secondary" onPress={() => setEditingComment(null)} />
-                    <Button
-                      label={tr("Zapisz", "Save")}
+                {editingComment?.id === item.id ? (
+                  <>
+                    <TextField
+                      value={editingComment.body}
+                      onChangeText={(body) => setEditingComment({ id: item.id, body })}
+                      multiline
+                      accessibilityLabel={tr("Treść komentarza", "Comment text")}
+                    />
+                    <View style={styles.actionsRow}>
+                      <Button label={tr("Anuluj", "Cancel")} variant="secondary" onPress={() => setEditingComment(null)} />
+                      <Button
+                        label={tr("Zapisz", "Save")}
+                        onPress={() =>
+                          void run(async () => {
+                            await updateComment(item.id, editingComment.body);
+                            setEditingComment(null);
+                            await load();
+                          })
+                        }
+                      />
+                    </View>
+                  </>
+                ) : (
+                  <LinkedText text={item.body} />
+                )}
+                {editingComment?.id !== item.id && (item.mine || isModerator) ? (
+                  <View style={styles.commentActions}>
+                    {item.mine ? (
+                      <Pressable onPress={() => setEditingComment({ id: item.id, body: item.body })} hitSlop={8} accessibilityRole="button">
+                        <Text style={styles.smallAction}>{tr("Edytuj", "Edit")}</Text>
+                      </Pressable>
+                    ) : null}
+                    <Pressable
                       onPress={() =>
-                        void run(async () => {
-                          await updateComment(item.id, editingComment.body);
-                          setEditingComment(null);
-                          await load();
+                        setConfirm({
+                          message: tr("Usunąć ten komentarz?", "Delete this comment?"),
+                          label: tr("Usuń", "Delete"),
+                          run: async () => {
+                            await deleteComment(item.id);
+                            await load();
+                          },
                         })
                       }
-                    />
-                  </View>
-                </>
-              ) : (
-                <LinkedText text={item.body} />
-              )}
-              {editingComment?.id !== item.id && (item.mine || isModerator) ? (
-                <View style={styles.commentActions}>
-                  {item.mine ? (
-                    <Pressable onPress={() => setEditingComment({ id: item.id, body: item.body })} hitSlop={8} accessibilityRole="button">
-                      <Text style={styles.smallAction}>{tr("Edytuj", "Edit")}</Text>
+                      hitSlop={8}
+                      accessibilityRole="button"
+                    >
+                      <Text style={styles.smallActionDanger}>{tr("Usuń", "Delete")}</Text>
                     </Pressable>
-                  ) : null}
-                  <Pressable
-                    onPress={() =>
-                      setConfirm({
-                        message: tr("Usunąć ten komentarz?", "Delete this comment?"),
-                        label: tr("Usuń", "Delete"),
-                        run: async () => {
-                          await deleteComment(item.id);
-                          await load();
-                        },
-                      })
-                    }
-                    hitSlop={8}
-                    accessibilityRole="button"
-                  >
-                    <Text style={styles.smallActionDanger}>{tr("Usuń", "Delete")}</Text>
-                  </Pressable>
-                </View>
-              ) : null}
+                  </View>
+                ) : null}
+              </View>
             </View>
           ))}
           <View style={[styles.commentComposer, comments.length > 0 && listRowStyles.divider]}>
@@ -667,7 +671,14 @@ const styles = themedStyles((colors) => ({
     color: colors.dangerInk,
   },
   comment: {
+    flexDirection: "row",
+    alignItems: "flex-start",
     padding: tokens.spacing.md,
+    gap: tokens.spacing.sm,
+  },
+  commentContent: {
+    flex: 1,
+    minWidth: 0,
     gap: 4,
   },
   commentAuthor: {

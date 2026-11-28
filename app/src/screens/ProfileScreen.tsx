@@ -1,13 +1,15 @@
-import type { ReactNode } from "react";
-import { ActivityIndicator, Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
+import { useEffect, useState, type ReactNode } from "react";
+import { ActivityIndicator, Platform, Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
 
 import type { ForumIdentity } from "../domain/forumIdentity";
 import type { AppNotification, UserProfile } from "../domain/models";
+import { clearMyAvatar, getMyAvatarUrl, pickImage, prepareAvatar, setMyAvatar } from "../profile/avatarApi";
 import type { PushNotifications } from "../push/usePushNotifications";
 import { tr } from "../i18n";
 import { colors, themedStyles, useTheme, type ThemePreference } from "../theme/theme";
 import { tokens } from "../theme/tokens";
 import { textStyles } from "../theme/text";
+import { Avatar } from "../ui/Avatar";
 import { Icon } from "../ui/Icon";
 import { Notice } from "../ui/Notice";
 import { SegmentedControl } from "../ui/SegmentedControl";
@@ -42,11 +44,57 @@ function formatNotificationKindLabel(kind: AppNotification["kind"]) {
   return kind;
 }
 
-function initialsOf(fullName: string) {
-  const parts = fullName.trim().split(/\s+/).filter(Boolean);
-  const first = parts[0]?.[0] ?? "";
-  const last = parts.length > 1 ? parts[parts.length - 1][0] : "";
-  return (first + last).toUpperCase() || "?";
+/** Ja → profile photo (Partytura → Profile photo): load, change, remove. */
+function useMyAvatar(enabled: boolean) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [busy, setBusy] = useState<"upload" | "remove" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!enabled) {
+      return;
+    }
+    let cancelled = false;
+    void getMyAvatarUrl().then((next) => {
+      if (!cancelled) {
+        setUrl(next);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled]);
+
+  async function change() {
+    const file = await pickImage();
+    if (!file) {
+      return;
+    }
+    setBusy("upload");
+    setError(null);
+    try {
+      setUrl(await setMyAvatar(await prepareAvatar(file)));
+    } catch (reason) {
+      setError((reason as Error).message || tr("Nie udało się zapisać zdjęcia.", "Could not save the photo."));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function remove() {
+    setBusy("remove");
+    setError(null);
+    try {
+      await clearMyAvatar();
+      setUrl(null);
+    } catch (reason) {
+      setError((reason as Error).message || tr("Nie udało się usunąć zdjęcia.", "Could not remove the photo."));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return { url, busy, error, change, remove };
 }
 
 export function ProfileScreen({
@@ -98,6 +146,9 @@ export function ProfileScreen({
   const instrument = currentUser.primaryInstrument ?? tr("Bez instrumentu", "No instrument");
   const { preference, setPreference } = useTheme();
   const showPushRow = Boolean(pushNotifications && pushNotifications.state !== "unsupported");
+  // Picking a photo uses the browser's file input; the app is web-first.
+  const canEditPhoto = Platform.OS === "web";
+  const avatar = useMyAvatar(Boolean(signedInEmail));
 
   return (
     <ScrollView
@@ -106,16 +157,59 @@ export function ProfileScreen({
       showsVerticalScrollIndicator={false}
     >
       <View style={styles.identity}>
-        <View style={styles.avatar} aria-hidden>
-          <Text style={styles.avatarLabel}>{initialsOf(currentUser.fullName)}</Text>
-        </View>
+        {canEditPhoto ? (
+          <Pressable
+            onPress={() => void avatar.change()}
+            disabled={avatar.busy !== null}
+            accessibilityRole="button"
+            accessibilityLabel={avatar.url ? tr("Zmień zdjęcie", "Change photo") : tr("Dodaj zdjęcie", "Add photo")}
+            style={styles.avatarButton}
+          >
+            <Avatar name={currentUser.fullName} url={avatar.url} size="lg" />
+          </Pressable>
+        ) : (
+          <Avatar name={currentUser.fullName} url={avatar.url} size="lg" />
+        )}
         <View style={styles.identityText}>
           <Text style={styles.name}>{currentUser.fullName}</Text>
           <Text style={styles.muted}>
             {instrument} · {formatRoleLabel(currentUser.role)}
           </Text>
+          {canEditPhoto ? (
+            <View style={styles.photoActions}>
+              <Pressable
+                onPress={() => void avatar.change()}
+                disabled={avatar.busy !== null}
+                accessibilityRole="button"
+                hitSlop={8}
+                style={styles.photoAction}
+              >
+                <Text style={styles.photoActionLabel}>
+                  {avatar.busy === "upload"
+                    ? tr("Wysyłam…", "Uploading…")
+                    : avatar.url
+                      ? tr("Zmień zdjęcie", "Change photo")
+                      : tr("Dodaj zdjęcie", "Add photo")}
+                </Text>
+              </Pressable>
+              {avatar.url ? (
+                <Pressable
+                  onPress={() => void avatar.remove()}
+                  disabled={avatar.busy !== null}
+                  accessibilityRole="button"
+                  hitSlop={8}
+                  style={styles.photoAction}
+                >
+                  <Text style={styles.photoActionMuted}>
+                    {avatar.busy === "remove" ? tr("Usuwam…", "Removing…") : tr("Usuń zdjęcie", "Remove photo")}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
         </View>
       </View>
+      {avatar.error ? <Notice tone="error">{avatar.error}</Notice> : null}
 
       {forumIdentityEditor ? (
         forumIdentityEditor
@@ -366,18 +460,27 @@ const styles = themedStyles((colors) => ({
     alignItems: "center",
     gap: 14,
   },
-  avatar: {
-    width: 64,
-    height: 64,
+  avatarButton: {
     borderRadius: 32,
-    backgroundColor: colors.brandDeep,
-    alignItems: "center",
+  },
+  photoActions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    columnGap: tokens.spacing.md,
+  },
+  photoAction: {
+    minHeight: 44,
     justifyContent: "center",
   },
-  avatarLabel: {
-    fontSize: 22,
-    fontWeight: "800",
-    color: colors.onStrong,
+  photoActionLabel: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: colors.brand,
+  },
+  photoActionMuted: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: colors.muted,
   },
   identityText: {
     flex: 1,
