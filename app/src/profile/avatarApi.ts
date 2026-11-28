@@ -21,37 +21,125 @@ function randomId(): string {
     : `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
 }
 
+// Signed URLs are kept on the device until shortly before they expire, so
+// the same URL is reused and the browser shows the photo from its cache
+// instead of the initials flashing first. Each photo has its own random
+// path, so a changed photo never reuses an old URL.
+const URLS_KEY = "ekantorek.avatarUrls";
+const MINE_KEY = "ekantorek.myAvatar";
+const REUSE_MARGIN_MS = 10 * 60 * 1000;
+
+type CachedUrl = { url: string; expiresAt: number };
+
+function readStored<T>(key: string): T | null {
+  try {
+    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(key) : null;
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStored(key: string, value: unknown) {
+  try {
+    if (typeof localStorage !== "undefined") {
+      if (value == null) {
+        localStorage.removeItem(key);
+      } else {
+        localStorage.setItem(key, JSON.stringify(value));
+      }
+    }
+  } catch {
+    // Private mode or blocked storage: the photo just loads a little later.
+  }
+}
+
+let urlCache: Map<string, CachedUrl> | null = null;
+
+function urls(): Map<string, CachedUrl> {
+  if (!urlCache) {
+    const stored = readStored<Record<string, CachedUrl>>(URLS_KEY) ?? {};
+    urlCache = new Map(Object.entries(stored).filter(([, entry]) => entry && typeof entry.url === "string"));
+  }
+  return urlCache;
+}
+
+function cachedUrl(path: string): string | undefined {
+  const entry = urls().get(path);
+  return entry && entry.expiresAt - Date.now() > REUSE_MARGIN_MS ? entry.url : undefined;
+}
+
+function persistUrls() {
+  const now = Date.now();
+  const fresh = Array.from(urls().entries()).filter(([, entry]) => entry.expiresAt > now);
+  urlCache = new Map(fresh);
+  writeStored(URLS_KEY, Object.fromEntries(fresh));
+}
+
 /** Signed URLs for photo paths; missing or failed ones are left out. */
 export async function signAvatarPaths(paths: Array<string | null | undefined>): Promise<Map<string, string>> {
   const unique = Array.from(new Set(paths.filter((path): path is string => Boolean(path))));
-  if (unique.length === 0 || !supabaseAuthClient) {
-    return new Map();
+  const result = new Map<string, string>();
+  const missing: string[] = [];
+  for (const path of unique) {
+    const url = cachedUrl(path);
+    if (url) {
+      result.set(path, url);
+    } else {
+      missing.push(path);
+    }
   }
-  const { data, error } = await supabaseAuthClient.storage.from(BUCKET).createSignedUrls(unique, SIGNED_URL_SECONDS);
+  if (missing.length === 0 || !supabaseAuthClient) {
+    return result;
+  }
+  const { data, error } = await supabaseAuthClient.storage.from(BUCKET).createSignedUrls(missing, SIGNED_URL_SECONDS);
   if (error || !data) {
     console.warn("[avatar] signed urls", error);
-    return new Map();
+    return result;
   }
-  return new Map(
-    data
-      .filter((entry) => entry.path && entry.signedUrl && !entry.error)
-      .map((entry) => [entry.path as string, entry.signedUrl]),
-  );
+  const expiresAt = Date.now() + SIGNED_URL_SECONDS * 1000;
+  for (const entry of data) {
+    if (entry.path && entry.signedUrl && !entry.error) {
+      result.set(entry.path, entry.signedUrl);
+      urls().set(entry.path, { url: entry.signedUrl, expiresAt });
+    }
+  }
+  persistUrls();
+  return result;
+}
+
+/**
+ * The member's photo as last seen on this device, at once (no network), or
+ * null. `owner` keeps one account's photo from showing for another.
+ */
+export function peekMyAvatarUrl(owner: string | null | undefined): string | null {
+  const mine = readStored<{ owner: string; path: string | null }>(MINE_KEY);
+  if (!owner || !mine || mine.owner !== owner || !mine.path) {
+    return null;
+  }
+  return cachedUrl(mine.path) ?? null;
+}
+
+function rememberMine(owner: string | null | undefined, path: string | null) {
+  if (owner) {
+    writeStored(MINE_KEY, { owner, path });
+  }
 }
 
 /** The signed-in member's photo, or null (also before migration 039). */
-export async function getMyAvatarUrl(): Promise<string | null> {
+export async function getMyAvatarUrl(owner?: string | null): Promise<string | null> {
   const { data, error } = await client().rpc("get_my_avatar");
   if (error) {
     console.warn("[avatar] get", error);
     return null;
   }
   const path = typeof data === "string" ? data : null;
+  rememberMine(owner, path);
   return path ? ((await signAvatarPaths([path])).get(path) ?? null) : null;
 }
 
 /** Uploads a prepared photo, makes it the member's, removes the previous file. */
-export async function setMyAvatar(blob: Blob): Promise<string | null> {
+export async function setMyAvatar(blob: Blob, owner?: string | null): Promise<string | null> {
   const supabase = client();
   const { data: auth } = await supabase.auth.getUser();
   const uid = auth.user?.id;
@@ -61,7 +149,7 @@ export async function setMyAvatar(blob: Blob): Promise<string | null> {
   const path = `${uid}/${randomId()}.jpg`;
   const { error: uploadError } = await supabase.storage
     .from(BUCKET)
-    .upload(path, blob, { contentType: "image/jpeg", upsert: false });
+    .upload(path, blob, { contentType: "image/jpeg", upsert: false, cacheControl: "86400" });
   if (uploadError) {
     console.warn("[avatar] upload", uploadError);
     throw new Error("Nie udało się zapisać zdjęcia.");
@@ -75,10 +163,11 @@ export async function setMyAvatar(blob: Blob): Promise<string | null> {
   if (typeof previous === "string" && previous) {
     await supabase.storage.from(BUCKET).remove([previous]);
   }
+  rememberMine(owner, path);
   return (await signAvatarPaths([path])).get(path) ?? null;
 }
 
-export async function clearMyAvatar(): Promise<void> {
+export async function clearMyAvatar(owner?: string | null): Promise<void> {
   const supabase = client();
   const { data: removed, error } = await supabase.rpc("clear_my_avatar");
   if (error) {
@@ -88,6 +177,7 @@ export async function clearMyAvatar(): Promise<void> {
   if (typeof removed === "string" && removed) {
     await supabase.storage.from(BUCKET).remove([removed]);
   }
+  rememberMine(owner, null);
 }
 
 // ---------------------------------------------------------------- picking (web)
