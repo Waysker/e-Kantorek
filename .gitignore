@@ -14,3 +14,4 @@
 # wireframe local logs
 /wireframes/server-err.log
 /wireframes/server-out.log
+.claude/settings.local.json
