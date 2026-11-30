@@ -3,6 +3,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { load } from "cheerio";
 import { createClient } from "@supabase/supabase-js";
+import {
+  defaultMinEventYear,
+  discoverConcertThreads,
+  extractThreadTitle,
+  normalizeWhitespace,
+  resolveUrl,
+} from "./lib/forum-threads.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -24,7 +31,7 @@ const DEFAULT_CONFIG = {
   concertForumPaths: ["/forumdisplay.php?fid=27", "/forumdisplay.php?fid=50"],
   eventThreadUrls: [],
   maxThreads: 24,
-  eventYear: Number.parseInt(new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Warsaw", year: "numeric" }).format(new Date()), 10),
+  minEventYear: defaultMinEventYear(),
 };
 const FALLBACK_EVENT_HOUR = 19;
 const FALLBACK_EVENT_MINUTE = 0;
@@ -98,10 +105,6 @@ class CookieJar {
   }
 }
 
-function normalizeWhitespace(value) {
-  return value.replace(/\s+/g, " ").trim();
-}
-
 const POLISH_MOJIBAKE_REPLACEMENTS = [
   ["Ä…", "ą"],
   ["Ä„", "Ą"],
@@ -166,15 +169,6 @@ function sanitizeFileName(value) {
 
 function slugify(value) {
   return sanitizeFileName(stripDiacritics(value).toLowerCase());
-}
-
-function resolveUrl(baseUrl, value) {
-  if (/^https?:\/\//i.test(value)) {
-    return value;
-  }
-
-  const normalizedBase = baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`;
-  return new URL(value.replace(/^\//, ""), normalizedBase).toString();
 }
 
 function decodeHtml(buffer, preferredEncoding) {
@@ -480,7 +474,8 @@ async function readConfig() {
     concertForumPaths: configuredForumPaths.length > 0 ? configuredForumPaths : DEFAULT_CONFIG.concertForumPaths,
     eventThreadUrls: Array.isArray(raw.eventThreadUrls) ? raw.eventThreadUrls : DEFAULT_CONFIG.eventThreadUrls,
     maxThreads: typeof raw.maxThreads === "number" && raw.maxThreads > 0 ? raw.maxThreads : DEFAULT_CONFIG.maxThreads,
-    eventYear: typeof raw.eventYear === "number" && raw.eventYear > 0 ? raw.eventYear : DEFAULT_CONFIG.eventYear,
+    minEventYear:
+      typeof raw.minEventYear === "number" && raw.minEventYear > 0 ? raw.minEventYear : DEFAULT_CONFIG.minEventYear,
   };
 }
 
@@ -665,16 +660,6 @@ async function loginToForum(baseUrl, username, password) {
   return jar;
 }
 
-function extractThreadTitle(html) {
-  const title = load(html)("title").text().trim();
-  return normalizeWhitespace(title.split(" - ")[0] ?? title);
-}
-
-function extractTitleYear(title) {
-  const match = /^(\d{4})\./.exec(title);
-  return match ? Number.parseInt(match[1], 10) : null;
-}
-
 function parseDateFromTitle(title) {
   const preciseMatch = /(\d{4})\.(\d{2})\.(\d{2})/.exec(title);
   if (preciseMatch) {
@@ -723,35 +708,7 @@ function extractForumPageNumbers(html, baseUrl, forumPath) {
   return Array.from(pages).sort((left, right) => left - right);
 }
 
-function discoverConcertThreads(html, baseUrl, { eventYear, seenThreadIds = new Set() } = {}) {
-  const $ = load(html);
-  const threads = [];
-  const elements = $('span[id^="tid_"] > a[href*="showthread.php?tid="], a[href*="showthread.php?tid="][title]');
-
-  elements.each((_, element) => {
-    const href = $(element).attr("href");
-    if (!href) {
-      return;
-    }
-    const resolved = resolveUrl(baseUrl, href);
-    const url = new URL(resolved);
-    const threadId = url.searchParams.get("tid");
-    if (!threadId || seenThreadIds.has(threadId) || url.searchParams.has("pid")) {
-      return;
-    }
-    const title = normalizeWhitespace($(element).attr("title") || $(element).text());
-    const titleYear = extractTitleYear(title);
-    if (titleYear === null || (typeof eventYear === "number" && titleYear !== eventYear)) {
-      return;
-    }
-    seenThreadIds.add(threadId);
-    threads.push({ threadId, url: `${url.origin}${url.pathname}?tid=${threadId}`, title });
-  });
-
-  return threads;
-}
-
-async function discoverConcertThreadsFromForums({ jar, baseUrl, forumPaths, eventYear, maxThreads }) {
+async function discoverConcertThreadsFromForums({ jar, baseUrl, forumPaths, minEventYear, maxThreads }) {
   const seenThreadIds = new Set();
   const discovered = [];
   const forumPages = [];
@@ -780,10 +737,11 @@ async function discoverConcertThreadsFromForums({ jar, baseUrl, forumPaths, even
     forumPages.push({ url: resolvedForumUrl, cachePaths });
 
     for (const pageNumber of Array.from(pages.keys()).sort((left, right) => left - right)) {
-      const threads = discoverConcertThreads(pages.get(pageNumber), baseUrl, { eventYear, seenThreadIds });
+      const threads = discoverConcertThreads(pages.get(pageNumber), baseUrl, { minEventYear, seenThreadIds });
       for (const thread of threads) {
         discovered.push({ ...thread, sourceForumUrl: resolvedForumUrl, sourcePage: pageNumber });
         if (discovered.length >= maxThreads) {
+          console.warn(`WARNING: reached maxThreads=${maxThreads}; further concert threads are not imported.`);
           return { threads: discovered, forumPages };
         }
       }
@@ -1297,7 +1255,7 @@ async function main() {
         jar,
         baseUrl: config.baseUrl,
         forumPaths: config.concertForumPaths,
-        eventYear: config.eventYear,
+        minEventYear: config.minEventYear,
         maxThreads: config.maxThreads,
       });
 
@@ -1388,7 +1346,7 @@ async function main() {
         baseUrl: config.baseUrl,
         memberListPath,
         concertForumPaths: forumDiscovery.forumPages,
-        eventYear: config.eventYear,
+        minEventYear: config.minEventYear,
         snapshotPath: shouldWriteLocalSnapshot ? SNAPSHOT_PATH : null,
         threadCount: manifestThreads.length,
         threads: manifestThreads,
