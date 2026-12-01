@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { load } from "cheerio";
 import { createClient } from "@supabase/supabase-js";
-import { fetchRequiredOverridesRow } from "./lib/forum-overrides.mjs";
+import { combineOverrideSources, fetchRequiredOverridesRow } from "./lib/forum-overrides.mjs";
 import {
   defaultMinEventYear,
   discoverConcertThreads,
@@ -457,37 +457,24 @@ async function readConfig() {
 async function readOverrides() {
   const envOverridesRaw = readOverridesFromEnv();
   const localOverridesRaw = await readJson(OVERRIDES_PATH);
-  const templateOverridesRaw = localOverridesRaw || envOverridesRaw ? null : await readJson(OVERRIDES_EXAMPLE_PATH);
-  const envOverrides = normalizeOverridesShape(envOverridesRaw);
-  const localOverrides = normalizeOverridesShape(localOverridesRaw);
-  const templateOverrides = normalizeOverridesShape(templateOverridesRaw);
   const supabaseOverridesResult = await readOverridesFromSupabase();
-  const supabaseOverrides = normalizeOverridesShape(supabaseOverridesResult?.overrides);
-  const template = templateOverrides;
-  const local = localOverrides;
-  const env = envOverrides;
-  const supabase = supabaseOverrides;
+  // The committed example file only bootstraps runs without Supabase. With Supabase
+  // configured it must not fill gaps: the database is what the board panel edits.
+  const templateOverridesRaw =
+    supabaseOverridesResult || localOverridesRaw || envOverridesRaw
+      ? null
+      : await readJson(OVERRIDES_EXAMPLE_PATH);
 
-  const merged = {
-    byUid: { ...toObject(template.byUid), ...toObject(local.byUid), ...toObject(env.byUid) },
-    byFullName: {
-      ...toObject(template.byFullName),
-      ...toObject(local.byFullName),
-      ...toObject(env.byFullName),
-    },
-    byUsername: {
-      ...toObject(template.byUsername),
-      ...toObject(local.byUsername),
-      ...toObject(env.byUsername),
-    },
-  };
+  const merged = combineOverrideSources(
+    normalizeOverridesShape(templateOverridesRaw),
+    normalizeOverridesShape(localOverridesRaw),
+    normalizeOverridesShape(envOverridesRaw),
+    normalizeOverridesShape(supabaseOverridesResult?.overrides),
+  );
 
   if (supabaseOverridesResult) {
-    merged.byUid = { ...merged.byUid, ...toObject(supabase.byUid) };
-    merged.byFullName = { ...merged.byFullName, ...toObject(supabase.byFullName) };
-    merged.byUsername = { ...merged.byUsername, ...toObject(supabase.byUsername) };
     console.log(
-      `Instrument overrides loaded from ${supabaseOverridesResult.source} (${countOverrideEntries(supabaseOverrides)} entries).`,
+      `Instrument overrides loaded from ${supabaseOverridesResult.source} (${countOverrideEntries(supabaseOverridesResult.overrides)} entries).`,
     );
   } else {
     console.log(

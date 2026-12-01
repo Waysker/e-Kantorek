@@ -57,3 +57,17 @@ export async function fetchRequiredOverridesRow({
       "Not syncing, to avoid publishing an incomplete mapping.",
   );
 }
+
+const BUCKETS = ["byUid", "byFullName", "byUsername"];
+
+/**
+ * Merge override sources bucket by bucket; later sources win.
+ */
+export function combineOverrideSources(...sources) {
+  return Object.fromEntries(
+    BUCKETS.map((bucket) => [
+      bucket,
+      Object.assign({}, ...sources.map((source) => source?.[bucket] ?? {})),
+    ]),
+  );
+}

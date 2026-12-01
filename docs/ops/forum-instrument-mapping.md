@@ -106,8 +106,10 @@ Then optionally run `sudo systemctl start ekantorek-forum-sync` instead of waiti
 - If Supabase is configured but the overrides cannot be fetched (4 attempts) or the row is missing,
   the sync fails and publishes nothing; the app keeps the last good snapshot and ntfy alerts after
   2 failed runs in a row. (It used to fall back to the file below and publish members as unmapped.)
-- **Known gap:** on every sync the template file is still merged *underneath* the database row, and
-  many `byUid` entries exist only in the file. `byUid` wins over `byFullName`, so for those people a
-  change made in the panel to a `byFullName` entry has no effect, and the panel does not list the file entry.
-- `forum-sync.instrument-overrides.example.json` is only a template. The database table is
-  what production sync reads.
+- With Supabase configured the sync does not read `forum-sync.instrument-overrides.example.json`;
+  the database table is the production mapping (an explicit local overrides file or
+  `ORAGH_FORUM_INSTRUMENT_OVERRIDES_JSON` would still be merged underneath it; Orbit has neither a
+  local file nor does its env example set the variable). The example file only bootstraps runs
+  without Supabase. Until 2026-12 it was merged in on every run, and 14 `byUid` entries that existed
+  only there had to be copied to the database before that was removed.
+- `byUid` wins over `byFullName`. If the panel lists a person twice, change the `byUid` entry.
