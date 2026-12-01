@@ -103,5 +103,11 @@ Then optionally run `sudo systemctl start ekantorek-forum-sync` instead of waiti
   (the member then shows up as unmapped again after the next sync).
 - Board/admin can still write `forum_instrument_overrides` directly (RLS policies from migrations
   006/008). Such writes bypass the audit trail.
+- If Supabase is configured but the overrides cannot be fetched (4 attempts) or the row is missing,
+  the sync fails and publishes nothing; the app keeps the last good snapshot and ntfy alerts after
+  2 failed runs in a row. (It used to fall back to the file below and publish members as unmapped.)
+- **Known gap:** on every sync the template file is still merged *underneath* the database row, and
+  many `byUid` entries exist only in the file. `byUid` wins over `byFullName`, so for those people a
+  change made in the panel to a `byFullName` entry has no effect, and the panel does not list the file entry.
 - `forum-sync.instrument-overrides.example.json` is only a template. The database table is
   what production sync reads.
