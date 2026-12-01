@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { fetchRequiredOverridesRow } from "./forum-overrides.mjs";
+import { combineOverrideSources, fetchRequiredOverridesRow } from "./forum-overrides.mjs";
 
 const ROW = { overrides_key: "forum", payload: { byUid: { 888: "Oboje" } } };
 const failure = { data: null, error: { message: "upstream connect error" } };
@@ -58,4 +58,18 @@ test("throws at once when the row is missing", async () => {
 
   await assert.rejects(fetchRequiredOverridesRow(state.options), /no instrument overrides row/);
   assert.equal(state.calls, 1);
+});
+
+test("combines sources bucket by bucket, later ones winning", () => {
+  const combined = combineOverrideSources(
+    { byUid: { 1: "Flety", 2: "Tuby" } },
+    null,
+    { byUid: { 2: "Oboje" }, byFullName: { "Jan Nowak": "Puzony" } },
+  );
+
+  assert.deepEqual(combined, {
+    byUid: { 1: "Flety", 2: "Oboje" },
+    byFullName: { "Jan Nowak": "Puzony" },
+    byUsername: {},
+  });
 });
