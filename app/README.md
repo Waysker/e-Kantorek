@@ -159,7 +159,7 @@ Cloud-ready mode:
 - Section/board/admin profile includes an Attendance Setup PoC screen (web) with checklist/runbook for preflight and sheet sync.
 - Attendance source-of-truth sync is handled by Supabase functions (`sheet_to_supabase_sync`, `attendance_write_sheet_first`).
 - `forum:sync` reads instrument overrides from `forum_instrument_overrides` first (key: `ORAGH_INSTRUMENT_OVERRIDES_KEY`, fallback `ORAGH_SNAPSHOT_KEY`, default `forum`).
-- If DB overrides are missing/unavailable, `forum:sync` falls back to local/env overrides.
+- Local/env overrides are the only source just when Supabase is not configured. When it is configured and the overrides cannot be fetched (after retries) or the row is missing, `forum:sync` fails and nothing is published.
 - `forum:publish` expects `SUPABASE_URL` and a server key (`SUPABASE_SECRET_KEY` preferred, `SUPABASE_SERVICE_ROLE_KEY` legacy fallback) in your local shell and pushes `.cache/forum-sync/snapshot.json`.
 - `forum:publish` reads `.env.local` and `.env` automatically before checking env variables.
 - SQL bootstrap for the cloud table is in `supabase/migrations/001_forum_snapshot_cache.sql`.

@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { load } from "cheerio";
 import { createClient } from "@supabase/supabase-js";
+import { fetchRequiredOverridesRow } from "./lib/forum-overrides.mjs";
 import {
   defaultMinEventYear,
   discoverConcertThreads,
@@ -419,45 +420,19 @@ async function readOverridesFromSupabase() {
     auth: { persistSession: false },
   });
 
-  try {
-    const { data, error } = await client
-      .from(FORUM_OVERRIDES_TABLE)
-      .select("overrides_key,payload")
-      .eq("overrides_key", overridesKey)
-      .maybeSingle();
+  const data = await fetchRequiredOverridesRow({
+    query: () =>
+      client
+        .from(FORUM_OVERRIDES_TABLE)
+        .select("overrides_key,payload")
+        .eq("overrides_key", overridesKey)
+        .maybeSingle(),
+  });
 
-    if (error) {
-      const normalizedMessage = `${error.code ?? ""} ${error.message ?? ""}`.toLowerCase();
-      if (
-        normalizedMessage.includes("pgrst205") ||
-        normalizedMessage.includes("could not find the table") ||
-        normalizedMessage.includes("does not exist")
-      ) {
-        console.warn(
-          `Supabase table '${FORUM_OVERRIDES_TABLE}' is not available yet. Falling back to local/env overrides.`,
-        );
-        return null;
-      }
-
-      throw new Error(`Supabase overrides query failed: ${error.message}`);
-    }
-
-    if (!data?.payload) {
-      return null;
-    }
-
-    return {
-      source: `supabase:${FORUM_OVERRIDES_TABLE}:${overridesKey}`,
-      overrides: normalizeOverridesShape(data.payload),
-    };
-  } catch (error) {
-    console.warn(
-      `Could not fetch overrides from Supabase. Falling back to local/env overrides. (${
-        error instanceof Error ? error.message : String(error)
-      })`,
-    );
-    return null;
-  }
+  return {
+    source: `supabase:${FORUM_OVERRIDES_TABLE}:${overridesKey}`,
+    overrides: normalizeOverridesShape(data.payload),
+  };
 }
 
 async function readConfig() {
