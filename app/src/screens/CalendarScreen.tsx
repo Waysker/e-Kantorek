@@ -15,6 +15,8 @@ import { tokens } from "../theme/tokens";
 import { stripTitleDatePrefix } from "../utils/format";
 import { StatusPill, statusMeta } from "../ui/StatusPill";
 import { DeclarationPrompt } from "../ui/DeclarationPrompt";
+import { Card } from "../ui/Card";
+import { EventRow } from "../ui/EventRow";
 
 // Pattern: "agenda first". The agenda ("what is coming for me") is the main view;
 // a compact month grid is navigation/overview. Every attendance status is shown
@@ -107,21 +109,37 @@ type AgendaItem =
   | { kind: "header"; id: string; label: string; accent?: boolean }
   | { kind: "event"; id: string; event: EventListItem; dayKey: string; muted: boolean };
 
+// Opening an event unmounts this screen, so what the member was looking at is
+// kept here until the app is reloaded. `null` means "follow today": an app left
+// open overnight must not stay on what used to be the current week.
+type CalendarView = {
+  cursor: { year: number; month: number } | null;
+  weekStart: number | null;
+  selectedKey: string | null;
+  showPast: boolean;
+  showMonthOnMobile: boolean;
+};
+let rememberedView: CalendarView = {
+  cursor: null,
+  weekStart: null,
+  selectedKey: null,
+  showPast: false,
+  showMonthOnMobile: false,
+};
+
 export function CalendarScreen({ events, onOpenEvent, hideTitle }: CalendarScreenProps) {
   const { width } = useWindowDimensions();
   const isDesktop = width >= tokens.breakpoints.desktop;
   const todayKey = dateKey(new Date());
 
-  const [cursor, setCursor] = useState(() => ({
-    year: Number(todayKey.slice(0, 4)),
-    month: Number(todayKey.slice(5, 7)) - 1,
-  }));
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [showPast, setShowPast] = useState(false);
-  const [showMonthOnMobile, setShowMonthOnMobile] = useState(false);
-  const [weekStart, setWeekStart] = useState(() => weekStartMs(todayKey));
+  const todayMonth = { year: Number(todayKey.slice(0, 4)), month: Number(todayKey.slice(5, 7)) - 1 };
+
+  const [cursor, setCursor] = useState(() => rememberedView.cursor ?? todayMonth);
+  const [selectedKey, setSelectedKey] = useState(rememberedView.selectedKey);
+  const [showPast, setShowPast] = useState(rememberedView.showPast);
+  const [showMonthOnMobile, setShowMonthOnMobile] = useState(rememberedView.showMonthOnMobile);
+  const [weekStart, setWeekStart] = useState(() => rememberedView.weekStart ?? weekStartMs(todayKey));
   const scrollRef = useRef<ScrollView>(null);
-  const offsets = useRef<Record<string, number>>({});
 
   const eventsByDay = useMemo(() => {
     const map = new Map<string, EventListItem[]>();
@@ -197,42 +215,38 @@ export function CalendarScreen({ events, onOpenEvent, hideTitle }: CalendarScree
     timeZone: "UTC",
   }).format(new Date(Date.UTC(cursor.year, cursor.month, 1)));
 
-  function scrollToEvent(eventId: string) {
-    const y = offsets.current[eventId];
-    if (y !== undefined) {
-      scrollRef.current?.scrollTo({ y: Math.max(0, y - 12), animated: true });
-    }
-  }
-
+  // A tap on a day in the month: one event opens at once, several are listed
+  // under that week to choose from.
   function selectDay(key: string) {
+    const dayEvents = eventsByDay.get(key) ?? [];
+    if (!isDesktop) {
+      // The week view, once the month is folded, shows the tapped day's week.
+      setWeekStart(weekStartMs(key));
+    }
+    if (dayEvents.length === 1) {
+      setSelectedKey(null);
+      onOpenEvent(dayEvents[0].id);
+      return;
+    }
+    if (dayEvents.length > 1) {
+      setSelectedKey((current) => (current === key ? null : key));
+      return;
+    }
     setSelectedKey(key);
     if (!isDesktop) {
-      // Phone: the week list shows every day, so jump to that week instead of scrolling.
-      setWeekStart(weekStartMs(key));
       setShowMonthOnMobile(false);
       scrollRef.current?.scrollTo({ y: 0, animated: false });
-      return;
     }
-    const dayEvents = eventsByDay.get(key) ?? [];
-    if (dayEvents.length === 0) {
-      return;
-    }
-    if (key < todayKey) {
-      setShowPast(true);
-    }
-    // Layout offsets of a freshly expanded section arrive a frame later.
-    setTimeout(() => scrollToEvent(dayEvents[0].id), 60);
   }
 
   function shiftMonth(delta: number) {
     const next = new Date(Date.UTC(cursor.year, cursor.month + delta, 1));
     setCursor({ year: next.getUTCFullYear(), month: next.getUTCMonth() });
     setSelectedKey(null);
-    offsets.current = {};
   }
 
   function goToToday() {
-    setCursor({ year: Number(todayKey.slice(0, 4)), month: Number(todayKey.slice(5, 7)) - 1 });
+    setCursor(todayMonth);
     setSelectedKey(null);
     setWeekStart(weekStartMs(todayKey));
     scrollRef.current?.scrollTo({ y: 0, animated: true });
@@ -261,8 +275,15 @@ export function CalendarScreen({ events, onOpenEvent, hideTitle }: CalendarScree
   ).current;
 
   useEffect(() => {
-    offsets.current = {};
-  }, [showPast]);
+    const isTodayMonth = cursor.year === todayMonth.year && cursor.month === todayMonth.month;
+    rememberedView = {
+      cursor: isTodayMonth ? null : cursor,
+      weekStart: weekStart === weekStartMs(todayKey) ? null : weekStart,
+      selectedKey,
+      showPast,
+      showMonthOnMobile,
+    };
+  });
 
   const monthNav = (
     <View style={styles.monthHeader}>
@@ -298,51 +319,73 @@ export function CalendarScreen({ events, onOpenEvent, hideTitle }: CalendarScree
           </Text>
         ))}
       </View>
-      {weeks.map((week, weekIndex) => (
-        <View key={weekIndex} style={styles.weekRow}>
-          {week.map((cell, cellIndex) => {
-            if (!cell) {
-              return <View key={cellIndex} style={styles.cellSlot} />;
-            }
-            const dayEvents = eventsByDay.get(cell.key) ?? [];
-            const meta = dayMeta(dayEvents);
-            const isToday = cell.key === todayKey;
-            const isSelected = cell.key === selectedKey;
-            return (
-              <View key={cell.key} style={styles.cellSlot}>
-                <Pressable
-                  onPress={() => selectDay(cell.key)}
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    meta
-                      ? `${cell.day}, ${dayEvents.length} ${tr("wydarzeń", "events")}, ${meta.label}`
-                      : String(cell.day)
-                  }
-                  style={[
-                    styles.cell,
-                    meta && { backgroundColor: meta.bg },
-                    meta?.needsAction && styles.cellDashed,
-                    isSelected && styles.cellSelected,
-                  ]}
-                >
-                  <View style={[styles.dayBubble, isToday && styles.dayBubbleToday]}>
-                    <Text
+      {weeks.map((week, weekIndex) => {
+        const choices =
+          selectedKey && week.some((cell) => cell?.key === selectedKey)
+            ? eventsByDay.get(selectedKey) ?? []
+            : [];
+        return (
+          <View key={weekIndex}>
+            <View style={styles.weekRow}>
+              {week.map((cell, cellIndex) => {
+                if (!cell) {
+                  return <View key={cellIndex} style={styles.cellSlot} />;
+                }
+                const dayEvents = eventsByDay.get(cell.key) ?? [];
+                const meta = dayMeta(dayEvents);
+                const isToday = cell.key === todayKey;
+                const isSelected = cell.key === selectedKey;
+                return (
+                  <View key={cell.key} style={styles.cellSlot}>
+                    <Pressable
+                      onPress={() => selectDay(cell.key)}
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        meta
+                          ? `${cell.day}, ${dayEvents.length} ${tr("wydarzeń", "events")}, ${meta.label}`
+                          : String(cell.day)
+                      }
                       style={[
-                        styles.dayNumber,
-                        meta && { color: meta.fg, fontWeight: "700" },
-                        isToday && styles.dayNumberToday,
+                        styles.cell,
+                        meta && { backgroundColor: meta.bg },
+                        meta?.needsAction && styles.cellDashed,
+                        isSelected && styles.cellSelected,
                       ]}
                     >
-                      {cell.day}
-                    </Text>
+                      <View style={[styles.dayBubble, isToday && styles.dayBubbleToday]}>
+                        <Text
+                          style={[
+                            styles.dayNumber,
+                            meta && { color: meta.fg, fontWeight: "700" },
+                            isToday && styles.dayNumberToday,
+                          ]}
+                        >
+                          {cell.day}
+                        </Text>
+                      </View>
+                      {meta ? <Text style={[styles.cellGlyph, { color: meta.fg }]}>{meta.glyph}</Text> : null}
+                    </Pressable>
                   </View>
-                  {meta ? <Text style={[styles.cellGlyph, { color: meta.fg }]}>{meta.glyph}</Text> : null}
-                </Pressable>
-              </View>
-            );
-          })}
-        </View>
-      ))}
+                );
+              })}
+            </View>
+            {choices.length > 1 ? (
+              <Card variant="list" style={styles.dayChoices}>
+                {choices.map((event, index) => (
+                  <EventRow
+                    key={event.id}
+                    event={event}
+                    index={index}
+                    dateStyle="inline"
+                    isPast={dateKey(event.startsAt) < todayKey}
+                    onPress={() => onOpenEvent(event.id)}
+                  />
+                ))}
+              </Card>
+            ) : null}
+          </View>
+        );
+      })}
       <View style={styles.legend}>
         {(["going", "not_going", "no_response"] as AttendanceStatus[]).map((status) => {
           const meta = statusMeta(status);
@@ -375,9 +418,6 @@ export function CalendarScreen({ events, onOpenEvent, hideTitle }: CalendarScree
       <Pressable
         key={event.id}
         onPress={() => onOpenEvent(event.id)}
-        onLayout={(layout) => {
-          offsets.current[event.id] = layout.nativeEvent.layout.y;
-        }}
         style={[
           styles.row,
           { borderLeftColor: meta.accent },
@@ -692,6 +732,7 @@ const styles = themedStyles((colors) => ({
   dayNumber: { fontSize: 14, lineHeight: 16, color: colors.ink },
   dayNumberToday: { color: colors.onBrand, fontWeight: "700" },
   cellGlyph: { fontSize: 12, lineHeight: 13, fontWeight: "700" },
+  dayChoices: { marginVertical: tokens.spacing.xs },
   legend: { gap: tokens.spacing.xs, marginTop: tokens.spacing.sm },
   legendRow: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.sm },
   legendSwatch: {
