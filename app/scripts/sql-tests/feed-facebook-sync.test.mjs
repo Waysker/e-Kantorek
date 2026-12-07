@@ -17,6 +17,9 @@ const migration = (name) => readFileSync(path.join(MIGRATIONS_DIR, name), "utf8"
 
 const ANIA = "00000000-0000-0000-0000-0000000000a1";
 const BOARD = "00000000-0000-0000-0000-0000000000c3";
+const JAN1 = "00000000-0000-0000-0000-0000000000d1";
+const JAN2 = "00000000-0000-0000-0000-0000000000d2";
+const UNCONFIRMED = "00000000-0000-0000-0000-0000000000e1";
 
 let db;
 
@@ -59,11 +62,15 @@ before(async () => {
     create function auth.uid() returns uuid language sql stable as $$
       select nullif(current_setting('test.uid', true), '')::uuid $$;
     grant usage on schema auth to authenticated;
-    insert into auth.users values ('${ANIA}'), ('${BOARD}');
+    insert into auth.users values ('${ANIA}'), ('${BOARD}'), ('${JAN1}'), ('${JAN2}');
+    insert into auth.users values ('${UNCONFIRMED}', null);
     create table public.profiles (id uuid primary key, full_name text, role text);
     insert into public.profiles values
       ('${ANIA}', 'Ania Raczkowska', 'member'),
-      ('${BOARD}', 'Paulina Bochaczyk', 'board');
+      ('${BOARD}', 'Paulina Bochaczyk', 'board'),
+      ('${JAN1}', 'Jan Kowalski', 'member'),
+      ('${JAN2}', 'Jan  Kowalski', 'member'),
+      ('${UNCONFIRMED}', 'Ola Kowalska', 'member');
   `);
   for (const name of [
     "001_forum_snapshot_cache.sql",
@@ -168,6 +175,37 @@ describe("facebook sync (041)", () => {
       comments: [{ externalId: "2004", authorName: "Zofia Żółć", body: "Nie chcę tu być" }],
     });
     assert.deepEqual([r.status, r.newComments], ["created", 0]);
+  });
+
+  it("links new posts and comments to the one account with the same name, once", async () => {
+    const r = await sync({
+      ...base(),
+      externalId: "1101",
+      authorName: "ania  RACZKOWSKA",
+      poll: null,
+      comments: [
+        { externalId: "2101", authorName: "Paulina Bochaczyk", body: "Super", createdAt: hoursAgo(1) },
+        { externalId: "2102", authorName: "Jan Kowalski", body: "Dwa konta o tym nazwisku", createdAt: hoursAgo(1) },
+        { externalId: "2103", authorName: "Ola Kowalska", body: "Konto bez potwierdzonego e-maila", createdAt: hoursAgo(1) },
+      ],
+    });
+    const detail = await post(r.id);
+    assert.equal(detail.post.authorId, ANIA);
+    assert.equal(detail.post.authorName, "Ania Raczkowska");
+    assert.equal(detail.post.mine, true);
+    assert.deepEqual(detail.comments.map((c) => [c.body, c.authorId]), [
+      ["Super", BOARD],
+      ["Dwa konta o tym nazwisku", null],
+      ["Konto bez potwierdzonego e-maila", null],
+    ]);
+    // Pushed without the author's own phone: author_id is set.
+    const claimed = (await db.query("select id, author_id from public.claim_feed_posts_for_push()")).rows;
+    assert.equal(claimed.find((c) => c.id === r.id).author_id, ANIA);
+
+    // The board unlinks: later syncs do not link again.
+    await as("authenticated", BOARD, "select public.set_feed_author($1, null)", [r.id]);
+    await sync({ ...base(), externalId: "1101", authorName: "Ania Raczkowska", poll: null, comments: [] });
+    assert.equal((await post(r.id)).post.authorId, null);
   });
 
   it("refuses posts without id, author, date or content; old posts are not announced", async () => {
