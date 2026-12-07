@@ -1,4 +1,4 @@
-// Runs migrations 035–038 and 041 on PGlite: the bot that copies the Facebook
+// Runs migrations 035–038, 041 and 042 on PGlite: the bot that copies the Facebook
 // group into Kantorek. Only service_role syncs; posts and comments are matched
 // by Facebook id; the board's edits, links and deletions survive later syncs.
 import assert from "node:assert/strict";
@@ -79,6 +79,7 @@ before(async () => {
     "037_feed_facebook_import.sql",
     "038_feed_link_accounts.sql",
     "041_feed_facebook_sync.sql",
+    "042_feed_facebook_name_links.sql",
   ]) {
     await db.exec(migration(name));
   }
@@ -218,5 +219,53 @@ describe("facebook sync (041)", () => {
     assert.equal((await db.query("select * from public.claim_feed_posts_for_push()")).rows.length, 0);
     const { rows } = await db.query("select char_length(body) as n from public.feed_posts where external_id = '1006'");
     assert.equal(rows[0].n, 5000);
+  });
+});
+
+describe("approved Facebook names (042)", () => {
+  const ANNA = "00000000-0000-0000-0000-0000000000f1";
+
+  before(async () => {
+    await db.query(`insert into auth.users values ('${ANNA}')`);
+    await db.query(`insert into public.profiles values ('${ANNA}', 'Anna Zielińska', 'member')`);
+  });
+
+  it("links once and applies to the name's other posts, comments and later syncs", async () => {
+    const first = await sync({ ...base(), externalId: "3001", authorName: "Ania Zielińska", poll: null, comments: [] });
+    const other = await sync({
+      ...base(),
+      externalId: "3002",
+      authorName: "Michał Ziobro",
+      poll: null,
+      comments: [{ externalId: "4001", authorName: "Ania Zielinska", body: "Ja też", createdAt: hoursAgo(1) }],
+    });
+    assert.equal((await post(first.id)).post.authorId, null);
+
+    await assert.rejects(as("authenticated", ANIA, "select public.set_feed_author($1, $2)", [first.id, ANNA]), /only_board/);
+    await as("authenticated", BOARD, "select public.set_feed_author($1, $2)", [first.id, ANNA]);
+    assert.equal((await post(first.id)).post.authorName, "Anna Zielińska");
+    assert.equal((await post(other.id)).comments.find((c) => c.body === "Ja też").authorId, ANNA);
+
+    const later = await sync({ ...base(), externalId: "3003", authorName: "ania zielinska", poll: null, comments: [] });
+    assert.equal((await post(later.id)).post.authorId, ANNA);
+  });
+
+  it("unlinking forgets the name and unlinks what it linked", async () => {
+    const ids = (await db.query("select id from public.feed_posts where external_id in ('3001', '3003') order by external_id")).rows.map((r) => r.id);
+    await as("authenticated", BOARD, "select public.set_feed_author($1, null)", [ids[1]]);
+    assert.equal((await post(ids[0])).post.authorId, null);
+    assert.equal((await post(ids[1])).post.authorId, null);
+    const next = await sync({ ...base(), externalId: "3004", authorName: "Ania Zielińska", poll: null, comments: [] });
+    assert.equal((await post(next.id)).post.authorId, null);
+  });
+
+  it("on deploy, remembers names the board already linked by hand", async () => {
+    await as("authenticated", BOARD, "select public.import_feed_post($1::jsonb)", [
+      JSON.stringify({ authorName: "Kasia Nowak", authorProfileId: ANNA, createdAt: "2026-10-01T10:00:00+02:00", body: "ręcznie" }),
+    ]);
+    const synced = await sync({ ...base(), externalId: "3005", authorName: "Kasia Nowak", poll: null, comments: [] });
+    assert.equal((await post(synced.id)).post.authorId, null);
+    await db.exec(migration("042_feed_facebook_name_links.sql"));
+    assert.equal((await post(synced.id)).post.authorId, ANNA);
   });
 });

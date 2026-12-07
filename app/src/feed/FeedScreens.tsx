@@ -278,9 +278,16 @@ export function FeedPostScreen({
             <Pressable
               onPress={() =>
                 post.authorId
-                  ? void run(async () => {
-                      await setAuthor(post.id, null);
-                      await load();
+                  ? setConfirm({
+                      message: tr(
+                        "Odłączyć od konta? Odłączymy też inne wpisy i komentarze tej osoby z Facebooka, a nowe nie będą się łączyć.",
+                        "Unlink? Other posts and comments by this person from Facebook are unlinked too, and new ones will not be linked.",
+                      ),
+                      label: tr("Odłącz", "Unlink"),
+                      run: async () => {
+                        await setAuthor(post.id, null);
+                        await load();
+                      },
                     })
                   : void run(async () => {
                       setMembers(members ?? (await listMembers()));
@@ -407,6 +414,10 @@ export function FeedPostScreen({
         visible={linking}
         members={members ?? []}
         initialName={post?.authorName ?? ""}
+        note={tr(
+          `Zapamiętamy to: wszystkie wpisy i komentarze „${post?.authorName ?? ""}” z Facebooka, także nowe, trafią do wybranego konta.`,
+          `We will remember this: all posts and comments by "${post?.authorName ?? ""}" from Facebook, new ones too, go to the chosen account.`,
+        )}
         onClose={() => setLinking(false)}
         onPick={(profileId) => {
           setLinking(false);

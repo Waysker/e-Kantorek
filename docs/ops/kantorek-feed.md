@@ -97,8 +97,13 @@ Zasady:
 - Nowy wpis lub komentarz bot łączy z kontem tylko wtedy, gdy dokładnie jedno konto (z potwierdzonym
   e-mailem) ma to samo imię i nazwisko, porównane jak w formularzu importu (bez wielkości liter,
   polskich znaków i interpunkcji). Zdrobnienia („Kasia” vs „Katarzyna”) i powtarzające się nazwiska
-  zostają dla zarządu („Połącz z kontem”). Później bot nie zmienia połączenia, więc odłączenie lub
-  zmiana przez zarząd zostaje; nie zmienia też treści poprawionej przez zarząd.
+  zostają dla zarządu. Bot nie zmienia połączenia istniejącego wpisu ani treści poprawionej przez
+  zarząd.
+- „Połącz z kontem” na wpisie z FB zatwierdza nazwisko raz na zawsze (migracja 042, tabela
+  `feed_facebook_name_links`): wszystkie wpisy i komentarze z tym nazwiskiem z FB, także przyszłe,
+  idą do wybranego konta (np. „Ania Raczkowska” z FB → konto „Anna Raczkowska”). „Odłącz od konta”
+  zapomina nazwisko i odłącza wszystko, co z niego połączono. Połączenia zrobione ręcznie przed 042
+  migracja przyjęła jako zatwierdzone.
 - Usunięte w aplikacji nie wraca (`feed_facebook_tombstones`). Kto nie chce kopii swoich wpisów
   i komentarzy: `insert into feed_facebook_excluded_authors (name) values ('Imię Nazwisko');`
   (nazwisko jak na FB, bez znaczenia wielkość liter i polskie znaki), a istniejące usuwa zarząd.
@@ -131,7 +136,9 @@ komentarze z FB je nadpisują, połączenie z kontem zostaje), tworzy `/etc/ekan
 szerokim zasięgiem. Potem `install.sh enable` (zwykły zasięg, timer). Po ponownym logowaniu konta
 bota (`login.mjs`): `scp` jak wyżej i `install.sh session`. Lokalną kopię sesji usunąć po wdrożeniu.
 
-Sprawdzanie (odczyt): `journalctl -u ekantorek-facebook-sync.service -n 30`,
+Wdrożenie 042 (najpierw baza, potem front): `sudo docker exec -i supabase-db psql -U postgres -d postgres -v ON_ERROR_STOP=1 < /home/waysker/e-Kantorek-sync/app/supabase/migrations/042_feed_facebook_name_links.sql`, potem `Deploy Web Production`.
+
+Sprawdzanie (odczyt): `select facebook_name, profile_id from feed_facebook_name_links;`, `journalctl -u ekantorek-facebook-sync.service -n 30`,
 `select count(*), max(created_at) from feed_posts where external_id is not null;`.
 
 Wycofanie: `systemctl disable --now ekantorek-facebook-sync.timer`. Skopiowane wpisy zostają;
