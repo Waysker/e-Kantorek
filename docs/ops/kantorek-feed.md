@@ -117,19 +117,16 @@ Wersja `playwright` w `package.json` musi być równa tagowi obrazu
 `mcr.microsoft.com/playwright:vX-noble` w `ekantorek-facebook-sync.service`. Po zmianie wersji
 usunąć `node_modules` w checkoucie na orbit (zainstaluje się przy następnym przebiegu).
 
-Wdrożenie (najpierw baza, potem bot):
+Wdrożenie: `deploy/orbit/facebook-sync/install.sh` (opis w nagłówku). Z PC:
 
-1. Scalić PR, `git -C /home/waysker/e-Kantorek-sync pull --ff-only`.
-2. Migracja: `sudo docker exec -i supabase-db psql -U postgres -d postgres -v ON_ERROR_STOP=1 < /home/waysker/e-Kantorek-sync/app/supabase/migrations/041_feed_facebook_sync.sql`.
-3. Wpisom przeniesionym ręcznie bez linku ustawić `external_id` (numer z adresu wpisu na FB).
-4. `/etc/ekantorek/facebook-sync.env` według `facebook-sync.env.example` (root, 600; sekrety przez
-   `/keepass`). Sesja konta bota (z `login.mjs`, przez `/keepass`) do
-   `/var/lib/ekantorek-facebook-sync/facebook-state.json` (katalog i plik: właściciel 1000, 700/600).
-5. `notify-facebook.sh` → `/usr/local/lib/ekantorek/` (root, 755); unity → `/etc/systemd/system/`,
-   `systemctl daemon-reload`.
-6. Pierwszy przebieg z większym zasięgiem (`FACEBOOK_SYNC_SCROLLS=25`, `FACEBOOK_SYNC_COMMENT_DAYS=120`
-   w env), `systemctl start ekantorek-facebook-sync.service`, sprawdzić `journalctl`, wrócić do 3 i 30,
-   potem `systemctl enable --now ekantorek-facebook-sync.timer`.
+    scp C:\Users\Waysker\.ekantorek\facebook-state.json orbit:/tmp/facebook-state.json
+    ssh -t orbit 'cd ~/e-Kantorek-sync && git pull --ff-only && sudo bash deploy/orbit/facebook-sync/install.sh install'
+
+`install` robi migrację 041, łączy 4 wpisy przeniesione ręcznie z ich numerami na FB (treść i
+komentarze z FB je nadpisują, połączenie z kontem zostaje), tworzy `/etc/ekantorek/facebook-sync.env`
+(Supabase i ntfy z `forum-sync.env`), instaluje sesję, notifier i unity, i uruchamia bota raz z
+szerokim zasięgiem. Potem `install.sh enable` (zwykły zasięg, timer). Po ponownym logowaniu konta
+bota (`login.mjs`): `scp` jak wyżej i `install.sh session`. Lokalną kopię sesji usunąć po wdrożeniu.
 
 Sprawdzanie (odczyt): `journalctl -u ekantorek-facebook-sync.service -n 30`,
 `select count(*), max(created_at) from feed_posts where external_id is not null;`.
