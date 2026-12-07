@@ -1,0 +1,26 @@
+[Unit]
+Description=e-Kantorek: copy the Facebook group into Kantorek (Docker, Playwright)
+Requires=docker.service
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+# Root-owned, mode 600: Supabase service key, ntfy, group id, start date.
+EnvironmentFile=/etc/ekantorek/facebook-sync.env
+TimeoutStartSec=15min
+# The image tag must match the playwright version in package.json (browsers
+# come with the image). node_modules is installed once into the checkout.
+# The session lives in /var/lib/ekantorek-facebook-sync (owner 1000, mode 600);
+# the bot saves refreshed cookies back there.
+ExecStart=/usr/bin/docker run --rm --name ekantorek-facebook-sync \
+  --user 1000:1000 --memory 1g --shm-size 512m --cap-drop ALL --security-opt no-new-privileges \
+  --env-file /etc/ekantorek/facebook-sync.env \
+  -e HOME=/tmp -e FACEBOOK_STATE_FILE=/state/facebook-state.json \
+  -v /home/waysker/e-Kantorek-sync:/repo -v /var/lib/ekantorek-facebook-sync:/state \
+  -w /repo/deploy/orbit/facebook-sync \
+  mcr.microsoft.com/playwright:v1.65.2-noble \
+  sh -c 'test -d node_modules/playwright || npm ci --no-audit --no-fund; exec node sync.mjs'
+# ok / failure count / "log in again" (exit 3) alerts; "-" keeps a notifier
+# problem from failing the unit.
+ExecStopPost=-/bin/sh -c '/usr/local/lib/ekantorek/notify-facebook.sh "$$EXIT_STATUS"'

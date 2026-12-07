@@ -83,30 +83,60 @@ nie przeniesiemy (na zrzutach są tylko podglądy); dodaje się je ręcznie albo
 linki przepisane ze zrzutu sprawdzić po imporcie. Pierwszy wpis tą drogą: „[warsztaty 2026]”
 Ani Raczkowskiej, 2026-11-28. Taniej robić to w osobnej, krótkiej sesji (np. Sonnet).
 
-### Automatyczna kopia z Facebooka (bot, w budowie)
+### Automatyczna kopia z Facebooka (bot)
 
-Bot na orbit czyta grupę osobnym kontem FB (ryzyko blokady konta przyjęte świadomie) i dla
-każdego widocznego wpisu woła `sync_facebook_post` (migracja `041_feed_facebook_sync.sql`, tylko
-`service_role`). Nowy wpis dodaje, a w znanym aktualizuje polubienia, głosy w ankiecie, treść i
-dopisuje nowe komentarze. Zasady:
+Bot na orbit (timer `ekantorek-facebook-sync`, co 30 min) czyta grupę osobnym kontem FB (ryzyko
+blokady konta przyjęte świadomie) i dla każdego wpisu od `FACEBOOK_SYNC_SINCE` woła
+`sync_facebook_post` (migracja `041_feed_facebook_sync.sql`, tylko `service_role`). Nowy wpis
+dodaje, a w znanym aktualizuje polubienia, głosy w ankiecie, treść i dopisuje nowe komentarze.
+Zasady:
 
 - Dopasowanie po identyfikatorze FB (`external_id`). Wpis przeniesiony wcześniej ręcznie bot
-  rozpoznaje po identyfikatorze w linku; wpisy ręczne bez linku mogłyby się zdublować, więc bot
-  bierze tylko wpisy od ustalonej daty.
+  rozpoznaje po identyfikatorze w linku albo po `external_id` ustawionym w SQL; inaczej by się
+  zdublował.
 - Bot nie łączy z kontami (to robi zarząd, jak w 038) i nie zmienia połączenia ani treści
   poprawionej przez zarząd.
 - Usunięte w aplikacji nie wraca (`feed_facebook_tombstones`). Kto nie chce kopii swoich wpisów
   i komentarzy: `insert into feed_facebook_excluded_authors (name) values ('Imię Nazwisko');`
   (nazwisko jak na FB, bez znaczenia wielkość liter i polskie znaki), a istniejące usuwa zarząd.
 - Świeży wpis (do doby) wysyła push „Nowy wpis: <autor z FB>”; starsze i komentarze nie.
-- Gdy FB pokaże logowanie lub checkpoint, bot staje i wysyła alert ntfy; nie obchodzi CAPTCHy.
+- Zdjęć i filmów bot nie kopiuje: w treści jest dopisek „(zdjęcie na Facebooku)”, a linki i pliki
+  z FB jako adres pod tekstem. Odpowiedzi na komentarze są zwykłymi komentarzami (po dacie).
+- Komentarze: z listy grupy widać 1–2 na wpis; wpis młodszy niż `FACEBOOK_SYNC_COMMENT_DAYS`, który
+  ma ich więcej, bot otwiera osobno.
+- Gdy FB pokaże logowanie lub checkpoint, bot kończy z kodem 3, a `notify-facebook.sh` wysyła
+  ntfy „bot Facebooka wylogowany” (co 24 h). Bot nie obchodzi CAPTCHy ani weryfikacji.
 
-Narzędzia w `deploy/orbit/facebook-sync/` (osobne `npm install`, Playwright):
-`node login.mjs <plik sesji poza repo>` (logowanie ręczne w oknie, sesja to sekret → `/keepass`),
-`node capture.mjs <plik sesji> <URL grupy> <folder poza repo>` (próbki odpowiedzi FB do pisania
-parsera; zawierają dane członków, usunąć po użyciu). Sam bot i timer: następny krok.
+Pliki w `deploy/orbit/facebook-sync/`: `sync.mjs` (bot, `--dry-run` wypisuje wpisy bez wysyłania),
+`lib/parse.mjs` (odczyt danych FB, testy `npm test`), `login.mjs` (logowanie konta bota w oknie na
+PC, zapisuje sesję), `capture.mjs` (próbki odpowiedzi FB do poprawiania parsera; mają dane członków:
+poza repo i usunąć po użyciu). Gdy FB zmieni strukturę i bot przestanie widzieć wpisy („No posts
+found”), zebrać nowe próbki `capture.mjs` i poprawić `lib/parse.mjs`.
 
-Wdrożenie 041 (po `git pull`): `sudo docker exec -i supabase-db psql -U postgres -d postgres -v ON_ERROR_STOP=1 < /home/waysker/e-Kantorek-sync/app/supabase/migrations/041_feed_facebook_sync.sql`.
+Wersja `playwright` w `package.json` musi być równa tagowi obrazu
+`mcr.microsoft.com/playwright:vX-noble` w `ekantorek-facebook-sync.service`. Po zmianie wersji
+usunąć `node_modules` w checkoucie na orbit (zainstaluje się przy następnym przebiegu).
+
+Wdrożenie (najpierw baza, potem bot):
+
+1. Scalić PR, `git -C /home/waysker/e-Kantorek-sync pull --ff-only`.
+2. Migracja: `sudo docker exec -i supabase-db psql -U postgres -d postgres -v ON_ERROR_STOP=1 < /home/waysker/e-Kantorek-sync/app/supabase/migrations/041_feed_facebook_sync.sql`.
+3. Wpisom przeniesionym ręcznie bez linku ustawić `external_id` (numer z adresu wpisu na FB).
+4. `/etc/ekantorek/facebook-sync.env` według `facebook-sync.env.example` (root, 600; sekrety przez
+   `/keepass`). Sesja konta bota (z `login.mjs`, przez `/keepass`) do
+   `/var/lib/ekantorek-facebook-sync/facebook-state.json` (katalog i plik: właściciel 1000, 700/600).
+5. `notify-facebook.sh` → `/usr/local/lib/ekantorek/` (root, 755); unity → `/etc/systemd/system/`,
+   `systemctl daemon-reload`.
+6. Pierwszy przebieg z większym zasięgiem (`FACEBOOK_SYNC_SCROLLS=25`, `FACEBOOK_SYNC_COMMENT_DAYS=120`
+   w env), `systemctl start ekantorek-facebook-sync.service`, sprawdzić `journalctl`, wrócić do 3 i 30,
+   potem `systemctl enable --now ekantorek-facebook-sync.timer`.
+
+Sprawdzanie (odczyt): `journalctl -u ekantorek-facebook-sync.service -n 30`,
+`select count(*), max(created_at) from feed_posts where external_id is not null;`.
+
+Wycofanie: `systemctl disable --now ekantorek-facebook-sync.timer`. Skopiowane wpisy zostają;
+usunąć je: `delete from feed_posts where source = 'facebook' and imported_by is null;` (zostawią
+nagrobki, więc ponowne włączenie ich nie przywróci; wtedy `truncate feed_facebook_tombstones`).
 
 ## Zdjęcia profilowe (awatary)
 
