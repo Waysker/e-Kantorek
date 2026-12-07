@@ -121,12 +121,15 @@ export function AccountPickerModal({
   visible,
   members,
   initialName,
+  note,
   onPick,
   onClose,
 }: {
   visible: boolean;
   members: FeedMember[];
   initialName: string;
+  /** Explains what the choice changes besides this post. */
+  note?: string;
   onPick: (profileId: string) => void;
   onClose: () => void;
 }) {
@@ -142,6 +145,7 @@ export function AccountPickerModal({
       <View style={styles.overlay}>
         <View style={styles.sheet}>
           <Text style={styles.sheetTitle}>{tr("Połącz z kontem", "Link to an account")}</Text>
+          {note ? <Text style={styles.label}>{note}</Text> : null}
           <TextField value={query} onChangeText={setQuery} placeholder={tr("Imię lub nazwisko", "Name")} accessibilityLabel={tr("Szukaj konta", "Search accounts")} />
           <ScrollView style={styles.list}>
             {found.map((member) => (
