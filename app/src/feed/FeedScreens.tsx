@@ -25,6 +25,7 @@ import {
   deletePost,
   getPost,
   listFeed,
+  searchFeed,
   listMembers,
   setAuthor,
   pickFiles,
@@ -65,6 +66,27 @@ export function FeedScreen({
   const [error, setError] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<FeedPost[] | null>(null);
+  const searching = query.trim().length >= 2;
+
+  useEffect(() => {
+    const text = query.trim();
+    if (text.length < 2) {
+      setResults(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      searchFeed(text)
+        .then((found) => !cancelled && setResults(found))
+        .catch((reason: Error) => !cancelled && setError(reason.message));
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [query]);
 
   const load = useCallback(async () => {
     try {
@@ -101,9 +123,10 @@ export function FeedScreen({
   async function reloadOne(postId: string) {
     try {
       const { post } = await getPost(postId);
-      setPosts((current) =>
-        post ? (current ?? []).map((item) => (item.id === postId ? post : item)) : current,
-      );
+      const replace = (current: FeedPost[] | null) =>
+        post && current ? current.map((item) => (item.id === postId ? post : item)) : current;
+      setPosts(replace);
+      setResults(replace);
     } catch (reason) {
       setError((reason as Error).message);
     }
@@ -115,14 +138,40 @@ export function FeedScreen({
         <Text style={styles.title}>{tr("Kantorek", "Kantorek")}</Text>
         <Button label={tr("Nowy wpis", "New post")} onPress={onCompose} />
       </View>
+      <TextField
+        value={query}
+        onChangeText={setQuery}
+        placeholder={tr("Szukaj w Kantorku", "Search Kantorek")}
+        accessibilityLabel={tr("Szukaj w Kantorku", "Search Kantorek")}
+        autoCorrect={false}
+        autoCapitalize="none"
+        returnKeyType="search"
+        clearButtonMode="while-editing"
+        {...(Platform.OS === "web" ? { inputMode: "search" as const } : {})}
+      />
       {error ? <Notice tone="error">{error}</Notice> : null}
-      {posts === null && !error ? <ActivityIndicator color={colors.brand} /> : null}
-      {posts && posts.length === 0 ? (
+      {searching ? (
+        <>
+          {results === null && !error ? <ActivityIndicator color={colors.brand} /> : null}
+          {results && results.length === 0 ? <EmptyState>{tr("Nic nie znaleziono.", "Nothing found.")}</EmptyState> : null}
+          {(results ?? []).map((post) => (
+            <PostCard
+              key={post.id}
+              post={post}
+              onOpen={() => onOpenPost(post.id)}
+              onChanged={(next) => setResults((current) => (current ?? []).map((item) => (item.id === next.id ? next : item)))}
+              onReload={() => void reloadOne(post.id)}
+            />
+          ))}
+        </>
+      ) : null}
+      {!searching && posts === null && !error ? <ActivityIndicator color={colors.brand} /> : null}
+      {!searching && posts && posts.length === 0 ? (
         <EmptyState title={tr("Jeszcze nic tu nie ma.", "Nothing here yet.")}>
           {tr("Napisz pierwszy wpis: ogłoszenie, pytanie albo ankietę.", "Write the first post: a notice, a question or a poll.")}
         </EmptyState>
       ) : null}
-      {(posts ?? []).map((post) => (
+      {(searching ? [] : posts ?? []).map((post) => (
         <PostCard
           key={post.id}
           post={post}
@@ -131,7 +180,7 @@ export function FeedScreen({
           onReload={() => void reloadOne(post.id)}
         />
       ))}
-      {hasMore ? (
+      {hasMore && !searching ? (
         <Button
           label={tr("Pokaż starsze", "Show older")}
           variant="secondary"

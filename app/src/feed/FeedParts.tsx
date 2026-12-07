@@ -268,8 +268,8 @@ export function PollView({
               {showResults && option.mine ? "✓ " : ""}
               {option.label}
             </Text>
-            {showResults && poll.closed ? <Text style={styles.pollCount}>{option.votes}</Text> : null}
-            {showResults && !poll.closed ? (
+            {showResults && !poll.votersListed ? <Text style={styles.pollCount}>{option.votes}</Text> : null}
+            {showResults && poll.votersListed ? (
               <Pressable
                 onPress={() =>
                   setPeople({ title: option.label, load: () => listPeople(postId, option.id) })
