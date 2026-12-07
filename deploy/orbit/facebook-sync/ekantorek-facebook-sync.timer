@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the e-Kantorek Facebook copy every 30 minutes
+
+[Timer]
+OnCalendar=*:5/30
+RandomizedDelaySec=300
+Persistent=true
+Unit=ekantorek-facebook-sync.service
+
+[Install]
+WantedBy=timers.target

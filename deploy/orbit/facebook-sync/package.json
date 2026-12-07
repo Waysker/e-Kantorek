@@ -1,0 +1,15 @@
+{
+  "name": "ekantorek-facebook-sync",
+  "private": true,
+  "type": "module",
+  "description": "Copies the Facebook group \"Wirtualny kantorek\" into Kantorek (docs/ops/kantorek-feed.md)",
+  "scripts": {
+    "login": "node login.mjs",
+    "capture": "node capture.mjs",
+    "sync": "node sync.mjs",
+    "test": "node --test \"lib/*.test.mjs\""
+  },
+  "dependencies": {
+    "playwright": "1.65.2"
+  }
+}
