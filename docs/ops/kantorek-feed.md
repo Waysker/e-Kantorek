@@ -17,6 +17,9 @@ ankiety, zdjęcia i pliki. Wzorzec: Partytura → Patterns → Kantorek (feed). 
   `push_subscriptions.topics`. Klienci tylko czytają tabele; każdy zapis idzie przez RPC
   (`create_feed_post`, `vote_feed_poll`, `toggle_feed_reaction`, …), które biorą autora z
   `auth.uid()`. Odczyt: `list_feed`, `get_feed_post`, `feed_people`.
+- Wyszukiwarka (migracja 044): `search_feed(p_query)` zwraca wpisy, w których tekst, komentarze,
+  ankieta albo nazwiska autorów zawierają każde wpisane słowo (bez wielkości liter i polskich znaków,
+  `feed_search_key`), od najnowszych, najwyżej 50. Od 2 liter; pole nad listą w Kantorku.
 - Migracja `036_feed_storage.sql` (jako `supabase_admin`): prywatny bucket `feed`
   (10 MB, zdjęcia, PDF, arkusze, dokumenty) i zasady: każdy członek czyta, zapisuje i usuwa
   tylko w folderze `<swoje uid>/`. Aplikacja pokazuje pliki przez podpisane linki (1 h).
@@ -91,7 +94,13 @@ Zasady:
   `FACEBOOK_SYNC_LIKE_DAYS` (14) dni i liczba się zmieniła. Osoba z FB połączona z kontem (042 albo
   jedno konto o tym nazwisku) liczy się jak polubienie tego członka: w „kto polubił” z nazwiskiem z
   konta, a jej polubienie w aplikacji nie liczy się drugi raz. Bot otwiera najwyżej
-  `FACEBOOK_SYNC_POST_VISITS` (6) wpisów na przebieg (komentarze i polubienia razem).
+  `FACEBOOK_SYNC_POST_VISITS` (6) wpisów na przebieg (komentarze, polubienia i ankiety razem).
+- Kto głosował w ankiecie (migracja 044): bot rozwija „See All” i klika procent przy każdej opcji z
+  głosami (otwiera listę głosujących; nigdy samą opcję, to byłby głos), przewija listę do końca i
+  zapisuje ją w `feed_facebook_poll_voters` z datą w `feed_posts.poll_voters_synced_at`. Kiedy
+  ponownie: jak przy polubieniach (zmiana łącznej liczby głosów, wpis młodszy niż 14 dni). Dopiero
+  wtedy liczba przy opcji w aplikacji otwiera listę (`poll.votersListed`), z nazwiskiem z konta dla
+  osób połączonych.
 - Awatary (043): członek połączony z FB, który nie ma zdjęcia w aplikacji, dostaje zdjęcie
   profilowe z FB (200 px, z profilu na FB; `avatars/<uid>/facebook-<n>.jpg`), raz.
   `feed_facebook_avatar_done` pamięta, kogo obsłużono, więc zdjęcie ustawione lub usunięte później
@@ -119,6 +128,8 @@ komentarze z FB je nadpisują, połączenie z kontem zostaje), tworzy `/etc/ekan
 (Supabase i ntfy z `forum-sync.env`), instaluje sesję, notifier i unity, i uruchamia bota raz z
 szerokim zasięgiem. Potem `install.sh enable` (zwykły zasięg, timer). Po ponownym logowaniu konta
 bota (`login.mjs`): `scp` jak wyżej i `install.sh session`. Lokalną kopię sesji usunąć po wdrożeniu.
+
+Wdrożenie 044 (najpierw baza, potem front i bot przez `git pull`): `sudo docker exec -i supabase-db psql -U postgres -d postgres -v ON_ERROR_STOP=1 < /home/waysker/e-Kantorek-sync/app/supabase/migrations/044_feed_search_poll_voters.sql`, potem `Deploy Web Production`.
 
 Wdrożenie 043 (najpierw baza, potem front i bot przez `git pull`): `sudo docker exec -i supabase-db psql -U postgres -d postgres -v ON_ERROR_STOP=1 < /home/waysker/e-Kantorek-sync/app/supabase/migrations/043_feed_facebook_likes_avatars.sql`.
 

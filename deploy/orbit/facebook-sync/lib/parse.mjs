@@ -221,6 +221,38 @@ export function collectReactors(docs) {
   return { reactors: [...byId.values()], hasMore };
 }
 
+/**
+ * Who voted for poll options, from the "voters" dialog and its next pages:
+ * { options: [{ label, voters: [{ id, name }] }], hasMore } where hasMore is
+ * whether the option read last has more to load. The first page carries the
+ * option's text, the next ones only its id.
+ */
+export function collectPollVoters(docs) {
+  const byOption = new Map();
+  let hasMore = false;
+  for (const doc of docs) {
+    walk(doc, (node) => {
+      const edges = node.profile_voters?.edges;
+      if (!Array.isArray(edges) || typeof node.id !== "string") return;
+      const option = byOption.get(node.id) ?? { label: "", voters: new Map() };
+      if (typeof node.text === "string" && clean(node.text)) option.label = clean(node.text);
+      hasMore = Boolean(node.profile_voters.page_info?.has_next_page);
+      for (const edge of edges) {
+        const id = fbUserId(edge?.node?.id);
+        const name = clean(edge?.node?.name);
+        if (id && name && !option.voters.has(id)) option.voters.set(id, { id, name });
+      }
+      byOption.set(node.id, option);
+    });
+  }
+  return {
+    options: [...byOption.values()]
+      .filter((option) => option.label)
+      .map((option) => ({ label: option.label, voters: [...option.voters.values()] })),
+    hasMore,
+  };
+}
+
 // Facebook's grey placeholder for people without a photo.
 const DEFAULT_PHOTO = /\/t1\.30497-1\//;
 

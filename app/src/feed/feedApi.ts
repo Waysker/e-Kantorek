@@ -23,6 +23,8 @@ export type FeedPoll = {
   multiple: boolean;
   /** Imported from Facebook: results only. */
   closed?: boolean;
+  /** Who voted can be listed (app polls; Facebook polls once their voters were read). */
+  votersListed?: boolean;
   voterCount: number;
   options: FeedPollOption[];
 };
@@ -123,6 +125,15 @@ export async function listFeed(before?: string): Promise<FeedPost[]> {
   const { data, error } = await client().rpc("list_feed", { p_limit: 20, p_before: before ?? null });
   if (error) {
     fail(error, "Nie udało się wczytać Kantorka.");
+  }
+  return withSignedUrls((data ?? []) as FeedPost[]);
+}
+
+/** Posts matching every word of the query (2+ letters), newest first, at most 50. */
+export async function searchFeed(query: string): Promise<FeedPost[]> {
+  const { data, error } = await client().rpc("search_feed", { p_query: query });
+  if (error) {
+    fail(error, "Nie udało się wyszukać.");
   }
   return withSignedUrls((data ?? []) as FeedPost[]);
 }

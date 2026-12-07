@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { collectComments, collectPeople, collectPosts, collectReactors, docsFromGraphql, docsFromHtml, profilePhotoUrl } from "./parse.mjs";
+import { collectComments, collectPeople, collectPollVoters, collectPosts, collectReactors, docsFromGraphql, docsFromHtml, profilePhotoUrl } from "./parse.mjs";
 
 const GROUP = "1006246299421843";
 const url = (id) => `https://www.facebook.com/groups/${GROUP}/posts/${id}/`;
@@ -176,5 +176,22 @@ describe("reactions, photos and people", () => {
       { authorFbId: "1", authorName: "Daria", comments: [] },
     ];
     assert.deepEqual(collectPeople(posts, [[{ id: "2", name: "Ola" }, { id: "3", name: "Kasia" }]]).map((p) => p.id), ["1", "2", "3"]);
+  });
+});
+
+describe("poll voters", () => {
+  const edge = (id, name) => ({ node: { __typename: "User", id, name }, cursor: "c" });
+
+  it("joins an option's pages by its id and says whether more is left", () => {
+    const first = { data: { question_option: { id: "301", text: " Będę ", voters: { count: 3 }, profile_voters: { edges: [edge("11", "Ania Raczkowska"), edge("12", "Kasia Rech")], page_info: { has_next_page: true } } } } };
+    const next = { data: { node: { __typename: "QuestionOption", id: "301", profile_voters: { edges: [edge("12", "Kasia Rech"), edge("13", "Tomasz Smołka")], page_info: { has_next_page: false } } } } };
+    const other = { data: { question_option: { id: "302", text: "Nie będzie mnie", profile_voters: { edges: [edge("14", "Ola Kowalska")], page_info: { has_next_page: false } } } } };
+    assert.equal(collectPollVoters([first]).hasMore, true);
+    const { options, hasMore } = collectPollVoters([first, next, other]);
+    assert.equal(hasMore, false);
+    assert.deepEqual(options, [
+      { label: "Będę", voters: [{ id: "11", name: "Ania Raczkowska" }, { id: "12", name: "Kasia Rech" }, { id: "13", name: "Tomasz Smołka" }] },
+      { label: "Nie będzie mnie", voters: [{ id: "14", name: "Ola Kowalska" }] },
+    ]);
   });
 });

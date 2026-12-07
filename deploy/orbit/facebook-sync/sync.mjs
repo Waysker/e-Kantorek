@@ -1,10 +1,11 @@
 // Copies the Facebook group into Kantorek (docs/ops/kantorek-feed.md →
 // Automatyczna kopia z Facebooka). Opens the group with the bot account's
 // session and reads the newest posts. A post is opened when Facebook counts
-// more comments than the feed showed, or when its likes have to be read (never
-// read yet, or fresh and the count changed). Then each post goes to
-// sync_facebook_post, each list of likes to sync_facebook_reactions, and
-// members linked to Facebook without a photo get their Facebook photo.
+// more comments than the feed showed, or when its likes or poll voters have to
+// be read (never read yet, or fresh and the count changed). Then each post goes
+// to sync_facebook_post, each list of likes to sync_facebook_reactions, each
+// poll's voters to sync_facebook_poll_voters, and members linked to Facebook
+// without a photo get their Facebook photo.
 //
 // Env: FACEBOOK_STATE_FILE (session from login.mjs; refreshed cookies are saved
 // back), FACEBOOK_GROUP_ID, FACEBOOK_SYNC_SINCE (ISO date: older posts are left
@@ -21,10 +22,12 @@
 // Exit codes: 0 ok, 1 error, 3 Facebook wants the bot to log in again (the
 // bot stops; it never tries to get past a check or CAPTCHA).
 //
-// The bot only reads. It clicks one thing: the reaction icons next to a post's
-// like count ("See who reacted to this"), never "Like"/"React" buttons.
+// The bot only reads. It clicks two things: the reaction icons next to a post's
+// like count ("See who reacted to this"), never "Like"/"React" buttons, and the
+// percentage next to a poll option (its list of voters), never the option.
 import { chromium } from "playwright";
 
+import { readPollVoters } from "./lib/polls.mjs";
 import { readReactions, scrollReactions } from "./lib/reactions.mjs";
 import {
   collectComments,
@@ -116,14 +119,18 @@ async function main() {
   const page = await context.newPage();
   let capture = [];
   let reactionCapture = null;
+  let pollCapture = null;
   page.on("response", async (response) => {
     if (!response.url().includes("/api/graphql")) return;
     const target = capture;
-    const reactions = /Reactions/i.test(response.request().headers()["x-fb-friendly-name"] ?? "") ? reactionCapture : null;
+    const friendlyName = response.request().headers()["x-fb-friendly-name"] ?? "";
+    const reactions = /Reactions/i.test(friendlyName) ? reactionCapture : null;
+    const polls = /PollVoter/i.test(friendlyName) ? pollCapture : null;
     try {
       const docs = docsFromGraphql(await response.text());
       target.push(...docs);
       reactions?.push(...docs);
+      polls?.push(...docs);
     } catch {
       // Response gone (navigation): skip it.
     }
@@ -142,13 +149,15 @@ async function main() {
     const posts = allPosts.filter((post) => new Date(post.createdAt) >= since);
 
     const likeState = new Map();
+    const pollState = new Map();
     if (!dryRun) {
-      for (const row of await rpc("facebook_likes_state", { p_external_ids: posts.map((p) => p.externalId) })) {
-        likeState.set(row.external_id, row);
-      }
+      const ids = { p_external_ids: posts.map((p) => p.externalId) };
+      for (const row of await rpc("facebook_likes_state", ids)) likeState.set(row.external_id, row);
+      for (const row of await rpc("facebook_poll_state", ids)) pollState.set(row.external_id, row);
     }
     const now = Date.now();
     const reactorLists = new Map();
+    const voterLists = new Map();
     let visits = 0;
     for (const post of posts) {
       const age = now - new Date(post.createdAt).getTime();
@@ -157,7 +166,13 @@ async function main() {
       if (!dryRun && likesStale && post.likeCount === 0) reactorLists.set(post.externalId, []);
       const needLikes = !dryRun && likesStale && post.likeCount > 0;
       const needComments = post.commentTotal > post.comments.length && age < commentDays * DAY;
-      if (!needLikes && !needComments) continue;
+      const votes = (post.poll?.options ?? []).reduce((sum, option) => sum + option.votes, 0);
+      const polled = pollState.get(post.externalId);
+      const votersStale = Boolean(post.poll)
+        && (!polled?.poll_voters_synced_at || (polled.poll_voters_synced_count !== votes && age < likeDays * DAY));
+      if (!dryRun && votersStale && votes === 0) voterLists.set(post.externalId, { votes, options: [] });
+      const needVoters = !dryRun && votersStale && votes > 0;
+      if (!needLikes && !needComments && !needVoters) continue;
       if (visits >= postVisits) continue;
       visits += 1;
 
@@ -172,6 +187,16 @@ async function main() {
         }
       }
       post.comments.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+
+      if (needVoters) {
+        const pollDocs = [];
+        pollCapture = pollDocs;
+        const { options, complete } = await readPollVoters(page, pollDocs, post.poll.options);
+        pollCapture = null;
+        // Not saved when incomplete: read again next time.
+        if (complete) voterLists.set(post.externalId, { votes, options });
+        else console.error(`Post ${post.externalId}: poll voters not read (${options.length} option(s))`);
+      }
 
       if (needLikes) {
         const reactionDocs = [];
@@ -188,7 +213,7 @@ async function main() {
 
     // Oldest first, so the app (and push) sees them in the order they were written.
     posts.reverse();
-    const summary = { created: 0, updated: 0, skipped: 0, newComments: 0, likeLists: 0, avatars: 0, failed: 0 };
+    const summary = { created: 0, updated: 0, skipped: 0, newComments: 0, likeLists: 0, voterLists: 0, avatars: 0, failed: 0 };
     for (const { commentTotal, ...post } of posts) {
       if (dryRun) {
         console.log(JSON.stringify(post));
@@ -203,6 +228,11 @@ async function main() {
           await rpc("sync_facebook_reactions", { p_external_id: post.externalId, p_like_count: post.likeCount, p_reactors: reactors });
           summary.likeLists += 1;
         }
+        const voters = voterLists.get(post.externalId);
+        if (voters && result.status !== "skipped") {
+          await rpc("sync_facebook_poll_voters", { p_external_id: post.externalId, p_vote_count: voters.votes, p_options: voters.options });
+          summary.voterLists += 1;
+        }
       } catch (error) {
         summary.failed += 1;
         console.error(`Post ${post.externalId} (${post.createdAt}): ${error.message}`);
@@ -210,7 +240,10 @@ async function main() {
     }
 
     if (!dryRun && avatarVisits > 0) {
-      const people = collectPeople(posts, [...reactorLists.values()]);
+      const people = collectPeople(posts, [
+        ...reactorLists.values(),
+        ...[...voterLists.values()].flatMap((list) => list.options.map((option) => option.voters)),
+      ]);
       const candidates = await rpc("facebook_avatar_candidates", { p_people: people });
       for (const { fb_user_id: fbId, profile_id: profileId } of candidates.slice(0, avatarVisits)) {
         try {
