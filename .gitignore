@@ -15,3 +15,6 @@
 /wireframes/server-err.log
 /wireframes/server-out.log
 .claude/settings.local.json
+
+# facebook-sync dependencies
+/deploy/orbit/facebook-sync/node_modules

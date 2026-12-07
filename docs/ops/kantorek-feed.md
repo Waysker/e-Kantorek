@@ -83,6 +83,31 @@ nie przeniesiemy (na zrzutach są tylko podglądy); dodaje się je ręcznie albo
 linki przepisane ze zrzutu sprawdzić po imporcie. Pierwszy wpis tą drogą: „[warsztaty 2026]”
 Ani Raczkowskiej, 2026-11-28. Taniej robić to w osobnej, krótkiej sesji (np. Sonnet).
 
+### Automatyczna kopia z Facebooka (bot, w budowie)
+
+Bot na orbit czyta grupę osobnym kontem FB (ryzyko blokady konta przyjęte świadomie) i dla
+każdego widocznego wpisu woła `sync_facebook_post` (migracja `041_feed_facebook_sync.sql`, tylko
+`service_role`). Nowy wpis dodaje, a w znanym aktualizuje polubienia, głosy w ankiecie, treść i
+dopisuje nowe komentarze. Zasady:
+
+- Dopasowanie po identyfikatorze FB (`external_id`). Wpis przeniesiony wcześniej ręcznie bot
+  rozpoznaje po identyfikatorze w linku; wpisy ręczne bez linku mogłyby się zdublować, więc bot
+  bierze tylko wpisy od ustalonej daty.
+- Bot nie łączy z kontami (to robi zarząd, jak w 038) i nie zmienia połączenia ani treści
+  poprawionej przez zarząd.
+- Usunięte w aplikacji nie wraca (`feed_facebook_tombstones`). Kto nie chce kopii swoich wpisów
+  i komentarzy: `insert into feed_facebook_excluded_authors (name) values ('Imię Nazwisko');`
+  (nazwisko jak na FB, bez znaczenia wielkość liter i polskie znaki), a istniejące usuwa zarząd.
+- Świeży wpis (do doby) wysyła push „Nowy wpis: <autor z FB>”; starsze i komentarze nie.
+- Gdy FB pokaże logowanie lub checkpoint, bot staje i wysyła alert ntfy; nie obchodzi CAPTCHy.
+
+Narzędzia w `deploy/orbit/facebook-sync/` (osobne `npm install`, Playwright):
+`node login.mjs <plik sesji poza repo>` (logowanie ręczne w oknie, sesja to sekret → `/keepass`),
+`node capture.mjs <plik sesji> <URL grupy> <folder poza repo>` (próbki odpowiedzi FB do pisania
+parsera; zawierają dane członków, usunąć po użyciu). Sam bot i timer: następny krok.
+
+Wdrożenie 041 (po `git pull`): `sudo docker exec -i supabase-db psql -U postgres -d postgres -v ON_ERROR_STOP=1 < /home/waysker/e-Kantorek-sync/app/supabase/migrations/041_feed_facebook_sync.sql`.
+
 ## Zdjęcia profilowe (awatary)
 
 Migracja `039_profile_avatars.sql` (jako `postgres`): tabela `profile_avatars` (zapis tylko przez
