@@ -44,46 +44,19 @@ ustawiane w Ja → Powiadomienia; karta na Start włącza oba.
 `select count(*) from feed_posts;`, `select id, created_at, notified_at from feed_posts order by created_at desc limit 5;`,
 `select id from storage.buckets;`.
 
-## Historia z Facebooka
+## Facebook („Wirtualny kantorek”)
 
-Facebook nie daje eksportu całej grupy, więc wpisy z „Wirtualnego kantorka” zarząd przenosi
-ręcznie: Kantorek → „Import z Facebooka” (tylko board/admin). Formularz: autor, data
-(`21.10.2026 18:40`, czas Warszawy), treść (na FB najpierw „Zobacz więcej”), link do wpisu,
-liczba polubień, zdjęcia i pliki, ankieta z liczbą głosów, komentarze. Po dodaniu formularz
-się czyści (autor i data zostają).
+Wpisy z grupy kopiuje bot (niżej). Ręczny import (formularz „Import z Facebooka”, RPC
+`import_feed_post`, import ze zrzutów) usunięty w migracji 043; z niego zostały kolumny z 037
+(`source = 'facebook'`, nazwisko autora z FB, link, polubienia z FB, zamknięte ankiety z głosami
+z FB) i łączenie z kontem z 038.
 
-Migracja `037_feed_facebook_import.sql`: `feed_posts.source = 'facebook'`, nazwisko autora z
-FB, link, polubienia z FB; zamknięte ankiety z głosami z FB; RPC `import_feed_post` (tylko
-zarząd, `notified_at` od razu, więc bez push). Zaimportowane wpisy nie należą do żadnego
-konta; poprawia je i usuwa zarząd. Przed przenoszeniem zarząd ogłasza to w grupie; kto nie
-chce, zgłasza się, a jego wpisy pomijamy albo usuwamy.
+Połączony wpis pokazuje nazwisko z konta i należy do tej osoby (może go edytować i usunąć). Na
+wpisie z FB zarząd ma „Połącz z kontem” / „Odłącz od konta” (`set_feed_author`, lista kont
+`feed_list_members`: tylko zarząd, konta z potwierdzonym e-mailem). Wpisy z FB bez konta poprawia
+i usuwa zarząd.
 
-Wdrożenie 037: `sudo docker exec -i supabase-db psql -U postgres -d postgres -v ON_ERROR_STOP=1 < /home/waysker/e-Kantorek-sync/app/supabase/migrations/037_feed_facebook_import.sql`
-(po `git pull`), potem deploy frontu.
-
-### Łączenie z kontem w e-Kantorku
-
-Migracja `038_feed_link_accounts.sql`. Pod polem „Autor” (i przy autorze każdego komentarza)
-formularz podpowiada konta; jedno dokładne dopasowanie (bez wielkości liter i znaków
-diakrytycznych) wybiera od razu, resztę wybiera zarząd. Połączony wpis pokazuje nazwisko z
-konta i należy do tej osoby (może go edytować i usunąć). Na zaimportowanym wpisie zarząd ma
-„Połącz z kontem” / „Odłącz od konta” (`set_feed_author`). Lista kont: `feed_list_members`
-(tylko zarząd, konta z potwierdzonym e-mailem).
-
-Wdrożenie 038: `sudo docker exec -i supabase-db psql -U postgres -d postgres -v ON_ERROR_STOP=1 < /home/waysker/e-Kantorek-sync/app/supabase/migrations/038_feed_link_accounts.sql`.
-
-### Import hurtowy ze zrzutów ekranu
-
-Facebook w przeglądarce na telefonie blokuje kopiowanie tekstu. Hurtowo: zrzuty rozwiniętych
-wpisów („Zobacz więcej”) z komentarzami → Claude przepisuje je do `posts.json` (kształt jak w
-`import_feed_post`; konto autora tylko gdy pewne, nazwisko z FB zostaje) →
-`deploy/orbit/kantorek-import/build_import_sql.py posts.json import.sql <profiles.id zarządu>` →
-plik na orbit do `/tmp` i `psql` jako `postgres` (instrukcja w nagłówku skryptu). Zdjęć tak
-nie przeniesiemy (na zrzutach są tylko podglądy); dodaje się je ręcznie albo pomija. Długie
-linki przepisane ze zrzutu sprawdzić po imporcie. Pierwszy wpis tą drogą: „[warsztaty 2026]”
-Ani Raczkowskiej, 2026-11-28. Taniej robić to w osobnej, krótkiej sesji (np. Sonnet).
-
-### Automatyczna kopia z Facebooka (bot)
+### Automatyczna kopia (bot)
 
 Bot na orbit (timer `ekantorek-facebook-sync`, co 30 min) czyta grupę osobnym kontem FB (ryzyko
 blokady konta przyjęte świadomie) i dla każdego wpisu od `FACEBOOK_SYNC_SINCE` woła
@@ -112,6 +85,17 @@ Zasady:
   z FB jako adres pod tekstem. Odpowiedzi na komentarze są zwykłymi komentarzami (po dacie).
 - Komentarze: z listy grupy widać 1–2 na wpis; wpis młodszy niż `FACEBOOK_SYNC_COMMENT_DAYS`, który
   ma ich więcej, bot otwiera osobno.
+- Kto polubił (migracja 043): bot otwiera „kto zareagował” przy wpisie (klika tylko ikonki reakcji,
+  nigdy „Lubię to”) i zapisuje listę w `feed_facebook_reactions` z datą w
+  `feed_posts.likes_synced_at`. Raz na wpis; ponownie tylko gdy wpis ma mniej niż
+  `FACEBOOK_SYNC_LIKE_DAYS` (14) dni i liczba się zmieniła. Osoba z FB połączona z kontem (042 albo
+  jedno konto o tym nazwisku) liczy się jak polubienie tego członka: w „kto polubił” z nazwiskiem z
+  konta, a jej polubienie w aplikacji nie liczy się drugi raz. Bot otwiera najwyżej
+  `FACEBOOK_SYNC_POST_VISITS` (6) wpisów na przebieg (komentarze i polubienia razem).
+- Awatary (043): członek połączony z FB, który nie ma zdjęcia w aplikacji, dostaje zdjęcie
+  profilowe z FB (200 px, z profilu na FB; `avatars/<uid>/facebook-<n>.jpg`), raz.
+  `feed_facebook_avatar_done` pamięta, kogo obsłużono, więc zdjęcie ustawione lub usunięte później
+  przez członka zostaje. Najwyżej `FACEBOOK_SYNC_AVATARS` (2) profile na przebieg.
 - Gdy FB pokaże logowanie lub checkpoint, bot kończy z kodem 3, a `notify-facebook.sh` wysyła
   ntfy „bot Facebooka wylogowany” (co 24 h). Bot nie obchodzi CAPTCHy ani weryfikacji.
 
@@ -136,6 +120,8 @@ komentarze z FB je nadpisują, połączenie z kontem zostaje), tworzy `/etc/ekan
 szerokim zasięgiem. Potem `install.sh enable` (zwykły zasięg, timer). Po ponownym logowaniu konta
 bota (`login.mjs`): `scp` jak wyżej i `install.sh session`. Lokalną kopię sesji usunąć po wdrożeniu.
 
+Wdrożenie 043 (najpierw baza, potem front i bot przez `git pull`): `sudo docker exec -i supabase-db psql -U postgres -d postgres -v ON_ERROR_STOP=1 < /home/waysker/e-Kantorek-sync/app/supabase/migrations/043_feed_facebook_likes_avatars.sql`.
+
 Wdrożenie 042 (najpierw baza, potem front): `sudo docker exec -i supabase-db psql -U postgres -d postgres -v ON_ERROR_STOP=1 < /home/waysker/e-Kantorek-sync/app/supabase/migrations/042_feed_facebook_name_links.sql`, potem `Deploy Web Production`.
 
 Sprawdzanie (odczyt): `select facebook_name, profile_id from feed_facebook_name_links;`, `journalctl -u ekantorek-facebook-sync.service -n 30`,
@@ -153,7 +139,7 @@ wpisów i komentarzy. Migracja `040_avatars_storage.sql` (jako `supabase_admin`)
 `avatars` (do 1 MB, JPEG/PNG/WebP), każdy zapisuje i usuwa tylko w folderze `<uid>/`, czytają
 wszyscy zalogowani; aplikacja pokazuje zdjęcia przez podpisane linki (1 h). Prywatny, a nie
 publiczny, bo to zdjęcia członków: nie powinny być dostępne poza aplikacją. Aplikacja wysyła
-kwadrat 256 px JPEG. Zdjęć z Facebooka nie przenosimy.
+kwadrat 256 px JPEG. Zdjęcia z Facebooka ustawia bot tylko osobom bez własnego (wyżej, 043).
 
 Wdrożenie (najpierw baza, potem front):
 
