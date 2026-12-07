@@ -7,8 +7,9 @@
 -- Rules:
 -- - Posts and comments are matched by their Facebook id (external_id). A post
 --   imported by hand earlier is found by the id in its link and gets the id.
--- - The sync never links an account (038: the board confirms links) and never
---   changes author_id, so a link the board made stays.
+-- - A new post or comment is linked to an account only when exactly one
+--   account (confirmed e-mail) has the same name, as the import form picks it
+--   (038). Later syncs never change author_id, so the board's link or unlink stays.
 -- - Text the board corrected in the app (edited_at) is not overwritten.
 -- - Something deleted in the app stays deleted: the delete leaves a tombstone
 --   and the sync skips it. People who do not want their posts copied go to
@@ -75,15 +76,37 @@ revoke all on function public.feed_facebook_tombstone() from public, anon, authe
 
 -- ---------------------------------------------------------------- sync
 
--- Same comparison as the import form: case and diacritics do not matter.
+-- Same comparison as the import form (AccountPicker normalizeName): case,
+-- diacritics, punctuation and extra spaces do not matter.
 create or replace function public.feed_facebook_name_key(p_name text)
 returns text
 language sql
 immutable
 set search_path = public
 as $$
-  select lower(translate(trim(coalesce(p_name, '')),
-    'ĄĆĘŁŃÓŚŹŻąćęłńóśźż', 'ACELNOSZZacelnoszz'));
+  select trim(regexp_replace(regexp_replace(
+    lower(translate(coalesce(p_name, ''),
+      'ĄĆĘŁŃÓŚŹŻąćęłńóśźżÁÉÍÚÜÖÄáéíúüöäČŠŽčšžŘřĚěŇňŤťĎď',
+      'ACELNOSZZacelnoszzAEIUUOAaeiuuoaCSZcszRrEeNnTtDd')),
+    '[^a-z\s-]', ' ', 'g'), '\s+', ' ', 'g'));
+$$;
+
+-- The account with exactly this name (confirmed e-mail), or null when there is
+-- none or more than one. Used once, when the sync adds a post or comment: the
+-- board can relink or unlink it later (set_feed_author) and the sync keeps that.
+create or replace function public.feed_facebook_account(p_name text)
+returns uuid
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select case when count(*) = 1 then (array_agg(p.id))[1] end
+  from public.profiles p
+  join auth.users u on u.id = p.id
+  where u.email_confirmed_at is not null
+    and public.feed_facebook_name_key(p.full_name) <> ''
+    and public.feed_facebook_name_key(p.full_name) = public.feed_facebook_name_key(p_name);
 $$;
 
 create or replace function public.feed_facebook_excluded(p_name text)
@@ -175,10 +198,10 @@ begin
 
   if v_post is null then
     insert into public.feed_posts (
-      body, created_at, notified_at, source, external_author_name, external_url,
+      author_id, body, created_at, notified_at, source, external_author_name, external_url,
       external_like_count, external_id
     ) values (
-      v_body, v_created,
+      public.feed_facebook_account(v_author), v_body, v_created,
       -- Fresh posts are announced like posts written in the app (push_new_events).
       case when v_created > now() - interval '1 day' then null else now() end,
       'facebook', v_author, v_url, v_likes, v_external
@@ -231,9 +254,9 @@ begin
     set body = case when edited_at is null then v_comment_body else body end
     where external_id = v_comment_id;
     if not found then
-      insert into public.feed_comments (post_id, external_author_name, body, created_at, external_id)
+      insert into public.feed_comments (post_id, author_id, external_author_name, body, created_at, external_id)
       values (
-        v_post, v_comment_author, v_comment_body,
+        v_post, public.feed_facebook_account(v_comment_author), v_comment_author, v_comment_body,
         coalesce(nullif(v_comment ->> 'createdAt', '')::timestamptz, now()), v_comment_id
       );
       v_new_comments := v_new_comments + 1;
@@ -246,6 +269,7 @@ $$;
 
 revoke all on function public.feed_facebook_name_key(text) from public, anon, authenticated;
 revoke all on function public.feed_facebook_excluded(text) from public, anon, authenticated;
+revoke all on function public.feed_facebook_account(text) from public, anon, authenticated;
 revoke all on function public.sync_facebook_post(jsonb) from public, anon, authenticated;
 grant execute on function public.sync_facebook_post(jsonb) to service_role;
 

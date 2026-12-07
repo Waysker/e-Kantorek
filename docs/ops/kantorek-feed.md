@@ -94,8 +94,11 @@ Zasady:
 - Dopasowanie po identyfikatorze FB (`external_id`). Wpis przeniesiony wcześniej ręcznie bot
   rozpoznaje po identyfikatorze w linku albo po `external_id` ustawionym w SQL; inaczej by się
   zdublował.
-- Bot nie łączy z kontami (to robi zarząd, jak w 038) i nie zmienia połączenia ani treści
-  poprawionej przez zarząd.
+- Nowy wpis lub komentarz bot łączy z kontem tylko wtedy, gdy dokładnie jedno konto (z potwierdzonym
+  e-mailem) ma to samo imię i nazwisko, porównane jak w formularzu importu (bez wielkości liter,
+  polskich znaków i interpunkcji). Zdrobnienia („Kasia” vs „Katarzyna”) i powtarzające się nazwiska
+  zostają dla zarządu („Połącz z kontem”). Później bot nie zmienia połączenia, więc odłączenie lub
+  zmiana przez zarząd zostaje; nie zmienia też treści poprawionej przez zarząd.
 - Usunięte w aplikacji nie wraca (`feed_facebook_tombstones`). Kto nie chce kopii swoich wpisów
   i komentarzy: `insert into feed_facebook_excluded_authors (name) values ('Imię Nazwisko');`
   (nazwisko jak na FB, bez znaczenia wielkość liter i polskie znaki), a istniejące usuwa zarząd.
