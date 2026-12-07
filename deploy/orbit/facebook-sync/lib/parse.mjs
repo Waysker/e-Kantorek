@@ -131,6 +131,7 @@ export function collectComments(docs) {
       byId.set(String(node.legacy_fbid), {
         externalId: String(node.legacy_fbid),
         authorName: authorName || "Ktoś z Facebooka",
+        authorFbId: fbUserId(node.author?.id),
         body,
         createdAt,
         // The post this comment belongs to, from its base64 id "comment:<post>_<comment>".
@@ -180,6 +181,7 @@ export function collectPosts(docs, groupId) {
         externalId: String(node.post_id),
         externalUrl: url.startsWith("https://") ? url : null,
         authorName,
+        authorFbId: fbUserId(content?.actors?.[0]?.id ?? node.actors?.[0]?.id),
         createdAt,
         body: body || (poll ? "" : "(wpis bez tekstu, zobacz na Facebooku)"),
         likeCount: likeCount(node),
@@ -190,4 +192,60 @@ export function collectPosts(docs, groupId) {
     });
   }
   return [...byId.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+function fbUserId(id) {
+  return typeof id === "string" && /^\d{1,30}$/.test(id) ? id : null;
+}
+
+/**
+ * People who reacted, from the reactions dialog responses:
+ * [{ id, name }] without duplicates, and whether Facebook has more to load.
+ */
+export function collectReactors(docs) {
+  const byId = new Map();
+  let hasMore = false;
+  // Whether more can be loaded comes from the latest page read.
+  for (const doc of docs) {
+    walk(doc, (node) => {
+      const edges = node.reactors?.edges;
+      if (!Array.isArray(edges)) return;
+      hasMore = Boolean(node.reactors.page_info?.has_next_page);
+      for (const edge of edges) {
+        const id = fbUserId(edge?.node?.id);
+        const name = clean(edge?.node?.name);
+        if (id && name && !byId.has(id)) byId.set(id, { id, name });
+      }
+    });
+  }
+  return { reactors: [...byId.values()], hasMore };
+}
+
+// Facebook's grey placeholder for people without a photo.
+const DEFAULT_PHOTO = /\/t1\.30497-1\//;
+
+/** The largest profile photo on a profile page, or null (none or placeholder). */
+export function profilePhotoUrl(docs) {
+  let best = null;
+  for (const doc of docs) {
+    walk(doc, (node) => {
+      const uri = node.profilePicLarge?.uri;
+      if (!best && typeof uri === "string" && uri.startsWith("https://")) best = uri;
+    });
+  }
+  return best && !DEFAULT_PHOTO.test(best) ? best : null;
+}
+
+/** Everyone seen in posts, comments and reactions: [{ id, name }] for avatar lookup. */
+export function collectPeople(posts, reactorLists = []) {
+  const byId = new Map();
+  const add = (id, name) => {
+    if (id && name && !byId.has(id)) byId.set(id, { id, name });
+  };
+  for (const post of posts) {
+    add(post.authorFbId, post.authorName);
+    for (const comment of post.comments) add(comment.authorFbId, comment.authorName);
+  }
+  for (const list of reactorLists) for (const reactor of list) add(reactor.id, reactor.name);
+  return [...byId.values()];
 }

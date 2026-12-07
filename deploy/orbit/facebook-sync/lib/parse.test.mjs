@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { collectComments, collectPosts, docsFromGraphql, docsFromHtml } from "./parse.mjs";
+import { collectComments, collectPeople, collectPosts, collectReactors, docsFromGraphql, docsFromHtml, profilePhotoUrl } from "./parse.mjs";
 
 const GROUP = "1006246299421843";
 const url = (id) => `https://www.facebook.com/groups/${GROUP}/posts/${id}/`;
@@ -15,7 +15,7 @@ function story({ id, time, author, text, attachments = [], reactions = 0, total 
     post_id: id,
     creation_time: time,
     permalink_url: url(id),
-    actors: [{ name: author }],
+    actors: [{ id: `8${id}`, name: author }],
     attachments,
     comet_sections: {
       content: { story: { actors: [{ name: author }], message: text == null ? null : { text } } },
@@ -45,7 +45,7 @@ const comment = (post, id, time, author, text, typename) => ({
   id: commentId(post, id),
   legacy_fbid: id,
   created_time: time,
-  author: { name: author },
+  author: { id: `9${id}`, name: author },
   body: { text },
   depth: 0,
 });
@@ -108,7 +108,7 @@ describe("facebook parser", () => {
     );
     assert.equal(szymon.commentTotal, 2);
     assert.deepEqual(szymon.comments, [
-      { externalId: "201", authorName: "Karolina Krupa", body: "polecam!!", createdAt: "2026-12-02T07:37:06.000Z" },
+      { externalId: "201", authorName: "Karolina Krupa", authorFbId: "9201", body: "polecam!!", createdAt: "2026-12-02T07:37:06.000Z" },
     ]);
     assert.deepEqual(daria.poll, {
       question: "Ankieta odnośnie próby 5 stycznia",
@@ -147,5 +147,34 @@ describe("facebook parser", () => {
       ["702", "Drugi", "700"],
       ["703", "Odpowiedź", "700"],
     ]);
+  });
+});
+
+describe("reactions, photos and people", () => {
+  const page = (names, next) => ({
+    data: { node: { reactors: { edges: names.map(([id, name]) => ({ node: { id, name } })), page_info: { has_next_page: next } } } },
+  });
+
+  it("collects reactors without duplicates and reads 'more' from the latest page", () => {
+    const first = collectReactors([page([["1", "Kasia Rech"], ["2", "Hania Liro"]], true)]);
+    assert.deepEqual(first, { reactors: [{ id: "1", name: "Kasia Rech" }, { id: "2", name: "Hania Liro" }], hasMore: true });
+    const all = collectReactors([page([["1", "Kasia Rech"], ["2", "Hania Liro"]], true), page([["2", "Hania Liro"], ["3", "Ola"], ["x", "bez id"]], false)]);
+    assert.deepEqual(all.reactors.map((r) => r.id), ["1", "2", "3"]);
+    assert.equal(all.hasMore, false);
+  });
+
+  it("takes the large profile photo and ignores Facebook's placeholder", () => {
+    const photo = (uri) => [{ data: { user: { profile_header_renderer: { user: { profilePicLarge: { uri } } } } } }];
+    assert.equal(profilePhotoUrl(photo("https://scontent.xx.fbcdn.net/v/t39.30808-1/1.jpg?ctp=s200x200")), "https://scontent.xx.fbcdn.net/v/t39.30808-1/1.jpg?ctp=s200x200");
+    assert.equal(profilePhotoUrl(photo("https://scontent.xx.fbcdn.net/v/t1.30497-1/default.jpg")), null);
+    assert.equal(profilePhotoUrl([{}]), null);
+  });
+
+  it("lists everyone seen, once", () => {
+    const posts = [
+      { authorFbId: "1", authorName: "Daria", comments: [{ authorFbId: "2", authorName: "Ola" }, { authorFbId: null, authorName: "X" }] },
+      { authorFbId: "1", authorName: "Daria", comments: [] },
+    ];
+    assert.deepEqual(collectPeople(posts, [[{ id: "2", name: "Ola" }, { id: "3", name: "Kasia" }]]).map((p) => p.id), ["1", "2", "3"]);
   });
 });
