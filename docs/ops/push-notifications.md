@@ -79,7 +79,7 @@ pokazuje przełącznik, ale nic nie przychodzi; całkiem: usuń zmienną GitHub 
 
 „Zarząd” → „Powiadomienia” (tylko `admin`): kto ma włączone powiadomienia i na czym, oraz
 ostatnie 30 wpisów i wydarzeń z liczbami i nazwiskami (dostali, otworzyli z powiadomienia,
-otworzyli, widzieli na liście). Członkowie czytają o tym w „Ja”.
+otworzyli, widzieli na liście).
 
 - `push_sends`: zapisuje funkcja `push_new_events` (nowe wpisy i wydarzenia; zbiorcze
   powiadomienia i próbne nie mają identyfikatora, więc ich nie liczymy).

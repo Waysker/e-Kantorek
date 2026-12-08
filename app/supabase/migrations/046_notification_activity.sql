@@ -1,6 +1,5 @@
 -- Who got a push notification, who opened it, and who looked at posts and
--- events (Partytura → Patterns → Zarząd → Powiadomienia). Read by admins only;
--- members are told in Ja → Powiadomienia.
+-- events (Partytura → Patterns → Zarząd → Powiadomienia). Read by admins only.
 --
 -- - push_sends: written by the Edge Function push_new_events, one row per
 --   person and notified post or event (summary notifications carry no id, so
