@@ -29,13 +29,21 @@ Deno.serve(async (request) => {
     .select("payload,generated_at")
     .eq("snapshot_key", "forum")
     .maybeSingle();
-  const events = (data?.payload as { events?: unknown } | null)?.events;
+  const payload = data?.payload as
+    | { events?: unknown; eventDetailsById?: Record<string, { description?: unknown; updates?: unknown }> }
+    | null;
+  const events = payload?.events;
   // An error rather than an empty calendar: subscribers keep what they have.
   if (error || !data || !Array.isArray(events)) {
     return new Response("Events are not available.", { status: 503 });
   }
+  // The schedule is in the thread text, which only the details carry.
+  const withText = (events as FeedEvent[]).map((event) => {
+    const details = payload?.eventDetailsById?.[String(event.id)];
+    return { ...event, description: details?.description, updates: details?.updates };
+  });
 
-  return new Response(buildCalendar(events as FeedEvent[], new Date(data.generated_at)), {
+  return new Response(buildCalendar(withText, new Date(data.generated_at)), {
     headers: {
       "Content-Type": "text/calendar; charset=utf-8",
       "Cache-Control": "private, max-age=300",

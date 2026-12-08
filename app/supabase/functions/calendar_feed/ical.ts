@@ -1,12 +1,20 @@
 // iCalendar (RFC 5545) of the forum events. No Deno APIs, so
 // scripts/calendar-feed.test.mjs runs it in Node.
+import { findSchedule } from "./schedule.ts";
 
-export type FeedEvent = { id?: unknown; title?: unknown; startsAt?: unknown; venue?: unknown };
+export type FeedEvent = {
+  id?: unknown;
+  title?: unknown;
+  startsAt?: unknown;
+  venue?: unknown;
+  description?: unknown;
+  updates?: unknown;
+};
 
-// The forum gives a start only (19:00 when the thread has no "godzina:"), so every
-// event gets the same assumed length.
-export const EVENT_HOURS = 3;
 const FORUM_EVENT_ID = /^forum-event-\d+$/;
+// "2026-12-11T19:00:00+01:00": the day and the Warsaw offset. The hour is not
+// used, because the sync puts 19:00 there when the thread names none.
+const STARTS_AT = /^(\d{4}-\d{2}-\d{2})T[\d:.]+(Z|[+-]\d{2}:\d{2})$/;
 
 function clean(value: unknown): string {
   return String(value ?? "").replace(/\s+/g, " ").trim();
@@ -19,7 +27,7 @@ function stripTitleDatePrefix(title: string): string {
 }
 
 function escapeText(value: string): string {
-  return value.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,");
+  return value.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
 }
 
 // Lines longer than 75 bytes continue on the next line after a space; a
@@ -44,7 +52,24 @@ function utc(date: Date): string {
   return date.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
 }
 
-/** Titles, times and places only: no names, replies or descriptions leave the app. */
+// Timed when the thread has a schedule, otherwise the whole day.
+function whenLines(day: string, offset: string, minutes: { start: number; end: number } | null): string[] {
+  if (!minutes) {
+    const next = new Date(`${day}T00:00:00Z`);
+    next.setUTCDate(next.getUTCDate() + 1);
+    return [
+      `DTSTART;VALUE=DATE:${day.replace(/-/g, "")}`,
+      `DTEND;VALUE=DATE:${next.toISOString().slice(0, 10).replace(/-/g, "")}`,
+    ];
+  }
+  const midnight = new Date(`${day}T00:00:00${offset}`).getTime();
+  return [
+    `DTSTART:${utc(new Date(midnight + minutes.start * 60_000))}`,
+    `DTEND:${utc(new Date(midnight + minutes.end * 60_000))}`,
+  ];
+}
+
+/** Title, day, place and the schedule lines: no names, replies or the rest of the thread. */
 export function buildCalendar(events: FeedEvent[], generatedAt: Date): string {
   const lines = [
     "BEGIN:VCALENDAR",
@@ -57,19 +82,20 @@ export function buildCalendar(events: FeedEvent[], generatedAt: Date): string {
   for (const event of events) {
     const id = clean(event.id);
     const title = clean(event.title);
-    const start = new Date(clean(event.startsAt));
-    if (!FORUM_EVENT_ID.test(id) || !title || !Number.isFinite(start.getTime())) {
+    const date = STARTS_AT.exec(clean(event.startsAt));
+    if (!FORUM_EVENT_ID.test(id) || !title || !date) {
       continue;
     }
     const venue = clean(event.venue);
+    const schedule = findSchedule(event.description, event.updates);
     lines.push(
       "BEGIN:VEVENT",
       `UID:${id}@e-kantorek`,
       `DTSTAMP:${utc(generatedAt)}`,
-      `DTSTART:${utc(start)}`,
-      `DTEND:${utc(new Date(start.getTime() + EVENT_HOURS * 3_600_000))}`,
+      ...whenLines(date[1], date[2], schedule.minutes),
       `SUMMARY:${escapeText(stripTitleDatePrefix(title))}`,
       ...(venue ? [`LOCATION:${escapeText(venue)}`] : []),
+      ...(schedule.note ? [`DESCRIPTION:${escapeText(schedule.note)}`] : []),
       "END:VEVENT",
     );
   }

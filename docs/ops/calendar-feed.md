@@ -4,8 +4,9 @@ Funkcja `calendar_feed` wystawia wszystkie wydarzenia z forum jako jeden kalenda
 
 Adres: `https://e-kantorek-supabase.waysker.fyi/functions/v1/calendar_feed?token=<klucz>`
 
-- W kanale są tylko tytuł (bez daty z forum), początek i miejsce. Bez nazwisk, deklaracji i opisów.
-- Koniec to zawsze początek + 3 godziny, a wydarzenie bez „godzina:” na forum ma 19:00.
+- W kanale są tytuł (bez daty z forum), dzień, miejsce i godzinówka. Bez nazwisk, deklaracji i reszty opisu.
+- Godzinówka to linie zaczynające się od godziny („16:00 - zbiórka”), z opisu wątku albo z najnowszego późniejszego posta autora, który ma co najmniej dwie takie linie. Początek to pierwsza godzina, koniec to ostatnia + 2 h (albo koniec podanego zakresu).
+- Bez godzinówki wydarzenie jest całodniowe, a to, co wątek mówi pod „Godzina:”, trafia do opisu.
 - Zakres jak w snapshocie forum: wydarzenie, które z niego wypadnie, znika też z kanału.
 - Klucz jest jeden dla wszystkich i działa jak hasło. Wyciek: nowy klucz i nowy adres u każdego.
 
