@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -448,6 +448,7 @@ export function AttendanceManagerScreen({ onBack }: AttendanceManagerScreenProps
   const [selectedSectionKey, setSelectedSectionKey] = useState<string | null>(null);
   // "Nie licz do bazy": rarely needed, so it is a mode entered from the bottom of the card.
   const [isExcludeView, setIsExcludeView] = useState(false);
+  const [isResolvingEvent, setIsResolvingEvent] = useState(false);
 
   const canWrite = Boolean(
     ATTENDANCE_WRITE_UI_ENABLED &&
@@ -650,7 +651,15 @@ export function AttendanceManagerScreen({ onBack }: AttendanceManagerScreenProps
     [selectedDateSessions, selectedSessionKey],
   );
 
+  // A planned rehearsal changes its key once it gets an event row; stay in the mode then.
+  const keepExcludeForKeyRef = useRef<string | null>(null);
+
   useEffect(() => {
+    const isSameEvent = keepExcludeForKeyRef.current !== null && keepExcludeForKeyRef.current === selectedSessionKey;
+    keepExcludeForKeyRef.current = null;
+    if (isSameEvent) {
+      return; // unsaved points stay too
+    }
     setPendingAttendanceByMemberId({});
     setIsExcludeView(false);
   }, [selectedSessionKey]);
@@ -881,6 +890,99 @@ export function AttendanceManagerScreen({ onBack }: AttendanceManagerScreenProps
     setInfoMessage(null);
   }
 
+  // The server found or created the event row for this session.
+  function rememberResolvedEvent(session: ManagerSession, resolvedEventId: string, keepExclude = false) {
+    const forumEventId = session.forum_event_id;
+    if (forumEventId) {
+      // Linked to a sheet event with a matching title, or to a new one; the
+      // session keeps its "forum:…" key.
+      setSessions((current) => {
+        if (current.some((row) => row.event_id === resolvedEventId)) {
+          return current.map((row) =>
+            row.event_id === resolvedEventId ? { ...row, forum_event_id: forumEventId } : row,
+          );
+        }
+        return [
+          {
+            event_id: resolvedEventId,
+            title: session.title,
+            event_date: session.event_date,
+            source_header: null,
+            source_column: null,
+            forum_event_id: forumEventId,
+          },
+          ...current,
+        ];
+      });
+    } else if (session.isVirtual) {
+      setSessions((current) => {
+        if (current.some((row) => row.event_id === resolvedEventId)) {
+          return current;
+        }
+        return [
+          {
+            event_id: resolvedEventId,
+            title: session.title,
+            event_date: session.event_date,
+            source_header: session.source_header,
+            source_column: null,
+          },
+          ...current,
+        ];
+      });
+      keepExcludeForKeyRef.current = keepExclude || isExcludeView ? resolvedEventId : null;
+      setSelectedSessionKey(resolvedEventId);
+    }
+  }
+
+  async function handleEnterExcludeView() {
+    const session = selectedSession;
+    if (!session) {
+      return;
+    }
+    setErrorMessage(null);
+    if (session.event_id) {
+      setIsExcludeView(true);
+      return;
+    }
+    if (!supabaseAuthClient || !ATTENDANCE_WRITE_FUNCTION_URL) {
+      return;
+    }
+
+    setIsResolvingEvent(true);
+    try {
+      const { data: sessionData } = await supabaseAuthClient.auth.getSession();
+      const response = await fetch(ATTENDANCE_WRITE_FUNCTION_URL, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${sessionData.session?.access_token ?? ""}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          mode: "resolve_event",
+          eventId: session.forum_event_id ? "" : session.key,
+          forumEventId: session.forum_event_id ?? undefined,
+          eventDate: session.event_date,
+          eventTitle: session.title,
+        }),
+      });
+      const payload = (await response.json().catch(() => null)) as EnqueueResponsePayload | null;
+      const resolvedEventId = normalizeWhitespace(payload?.event_id ?? "");
+      if (!response.ok || !resolvedEventId) {
+        throw new Error(extractResponseErrorMessage(payload) ?? "");
+      }
+      setIsExcludeView(true);
+      rememberResolvedEvent(session, resolvedEventId, true);
+    } catch (error) {
+      setErrorMessage(
+        (error instanceof Error && error.message) ||
+          tr("Nie udało się otworzyć tego wydarzenia.", "Could not open this event."),
+      );
+    } finally {
+      setIsResolvingEvent(false);
+    }
+  }
+
   async function handleSavePendingChanges() {
     if (!supabaseAuthClient || !ATTENDANCE_WRITE_FUNCTION_URL) {
       setErrorMessage(
@@ -965,47 +1067,8 @@ export function AttendanceManagerScreen({ onBack }: AttendanceManagerScreenProps
       }
 
       const resolvedEventId = normalizeWhitespace(payload?.event_id ?? "");
-      const savedForumEventId = selectedSession.forum_event_id;
-      if (savedForumEventId && resolvedEventId) {
-        // The forum event is now linked to an event row (a sheet event with a
-        // matching title, or a new one); the session keeps its "forum:…" key.
-        setSessions((current) => {
-          const hasRow = current.some((row) => row.event_id === resolvedEventId);
-          if (hasRow) {
-            return current.map((row) =>
-              row.event_id === resolvedEventId ? { ...row, forum_event_id: savedForumEventId } : row,
-            );
-          }
-          return [
-            {
-              event_id: resolvedEventId,
-              title: selectedSession.title,
-              event_date: selectedSession.event_date,
-              source_header: null,
-              source_column: null,
-              forum_event_id: savedForumEventId,
-            },
-            ...current,
-          ];
-        });
-      } else if (selectedSession.isVirtual && resolvedEventId) {
-        setSessions((current) => {
-          if (current.some((row) => row.event_id === resolvedEventId)) {
-            return current;
-          }
-
-          return [
-            {
-              event_id: resolvedEventId,
-              title: selectedSession.title,
-              event_date: selectedSession.event_date,
-              source_header: selectedSession.source_header,
-              source_column: null,
-            },
-            ...current,
-          ];
-        });
-        setSelectedSessionKey(resolvedEventId);
+      if (resolvedEventId) {
+        rememberResolvedEvent(selectedSession, resolvedEventId);
       }
 
       setEntriesByMemberId((current) => ({ ...current, ...pendingAttendanceByMemberId }));
@@ -1234,8 +1297,13 @@ export function AttendanceManagerScreen({ onBack }: AttendanceManagerScreenProps
           formatAttendanceValue={formatAttendanceValue}
         />
       )}
-      {!isExcludeView && selectedCanonicalEventId ? (
-        <Pressable onPress={() => setIsExcludeView(true)} style={styles.excludeLink} accessibilityRole="button">
+      {!isExcludeView && selectedSession && canWrite ? (
+        <Pressable
+          onPress={() => void handleEnterExcludeView()}
+          disabled={isResolvingEvent || isBatchSaving}
+          style={styles.excludeLink}
+          accessibilityRole="button"
+        >
           <Text style={styles.excludeLinkLabel}>
             {tr("Nie licz komuś tego wydarzenia", "Leave this event out for someone")}
           </Text>
