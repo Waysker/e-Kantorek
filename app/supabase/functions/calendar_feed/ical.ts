@@ -69,7 +69,22 @@ function whenLines(day: string, offset: string, minutes: { start: number; end: n
   ];
 }
 
-/** Title, day, place and the schedule lines: no names, replies or the rest of the thread. */
+const MAX_DESCRIPTION = 4000;
+
+// The thread as its author wrote it: the opening post and later posts, oldest
+// first. No author names and no replies of others (the sync keeps neither here).
+function threadText(description: unknown, updates: unknown): string {
+  const later = (Array.isArray(updates) ? (updates as Array<{ createdAt?: unknown; body?: unknown }>) : [])
+    .slice()
+    .sort((a, b) => String(a?.createdAt ?? "").localeCompare(String(b?.createdAt ?? "")));
+  return [description, ...later.map((update) => update?.body)]
+    .map((text) => String(text ?? "").trim())
+    .filter(Boolean)
+    .join("\n\n")
+    .slice(0, MAX_DESCRIPTION);
+}
+
+/** Title, day, hours, place and the thread author's text. */
 export function buildCalendar(events: FeedEvent[], generatedAt: Date): string {
   const lines = [
     "BEGIN:VCALENDAR",
@@ -88,6 +103,7 @@ export function buildCalendar(events: FeedEvent[], generatedAt: Date): string {
     }
     const venue = clean(event.venue);
     const schedule = findSchedule(event.description, event.updates);
+    const description = threadText(event.description, event.updates);
     lines.push(
       "BEGIN:VEVENT",
       `UID:${id}@e-kantorek`,
@@ -95,7 +111,7 @@ export function buildCalendar(events: FeedEvent[], generatedAt: Date): string {
       ...whenLines(date[1], date[2], schedule.minutes),
       `SUMMARY:${escapeText(stripTitleDatePrefix(title))}`,
       ...(venue ? [`LOCATION:${escapeText(venue)}`] : []),
-      ...(schedule.note ? [`DESCRIPTION:${escapeText(schedule.note)}`] : []),
+      ...(description ? [`DESCRIPTION:${escapeText(description)}`] : []),
       "END:VEVENT",
     );
   }

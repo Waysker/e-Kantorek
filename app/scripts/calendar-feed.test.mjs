@@ -1,5 +1,5 @@
 // The iCalendar text of calendar_feed: hours from the thread's schedule (else
-// all day), escaped and folded lines, nothing else from the thread.
+// all day), the author's text as the description, escaped and folded lines.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
@@ -18,7 +18,7 @@ describe("calendar_feed", () => {
           startsAt: "2027-05-30T19:00:00+02:00",
           venue: "Klub Studio",
           preview: "tego nie publikujemy",
-          description: "Opis, tego nie publikujemy.\n18:00 - zbiórka\n19:00 - koncert\nDresscode: mundury",
+          description: "Opis wątku.\n18:00 - zbiórka\n19:00 - koncert\nDresscode: mundury",
         },
       ],
       generatedAt,
@@ -26,7 +26,7 @@ describe("calendar_feed", () => {
     assert.match(text, /^BEGIN:VCALENDAR\r\n/);
     assert.match(text, /\r\nUID:forum-event-1129@e-kantorek\r\n/);
     assert.match(text, /\r\nDTSTART:20270530T160000Z\r\nDTEND:20270530T190000Z\r\n/);
-    assert.match(text, /\r\nDESCRIPTION:18:00 - zbiórka\\n19:00 - koncert\r\n/);
+    assert.ok(text.replaceAll("\r\n ", "").includes("DESCRIPTION:Opis wątku.\\n18:00 - zbiórka\\n19:00 - koncert\\nDresscode: mundury\r\n"));
     assert.match(text, /\r\nSUMMARY:Koncert\\, urodzinowy\\; finał\r\n/);
     assert.match(text, /\r\nLOCATION:Klub Studio\r\n/);
     assert.doesNotMatch(text, /publikujemy/);
@@ -46,17 +46,32 @@ describe("calendar_feed", () => {
       generatedAt,
     );
     assert.match(text, /\r\nDTSTART;VALUE=DATE:20270131\r\nDTEND;VALUE=DATE:20270201\r\n/);
-    assert.match(text, /\r\nDESCRIPTION:info bliżej terminu\r\n/);
+    assert.ok(text.replaceAll("\r\n ", "").includes("Godzina: info bliżej terminu\\nMiejsce: Klub"));
   });
 
-  it("reads the schedule lines, not dates or hours without minutes", () => {
-    const minutes = (description) => findSchedule(description).minutes;
-    const hm = (h, m = 0) => h * 60 + m;
+  const minutes = (description, updates) => findSchedule(description, updates).minutes;
+  const hm = (h, m = 0) => h * 60 + m;
+
+  it("reads the schedule lines, with or without minutes", () => {
     assert.deepEqual(minutes("Godzina:\n10:30 - pakujemy\n17:00 - koncert"), { start: hm(10, 30), end: hm(19) });
-    assert.deepEqual(minutes("Wyjazd koło 18\nok. 20:00 start koncertu"), { start: hm(20), end: hm(22) });
+    assert.deepEqual(minutes("Wyjazd prawdopodobnie koło 18\nok. 20:00 start koncertu"), { start: hm(18), end: hm(22) });
+    assert.deepEqual(minutes("Godzina:\nsoundcheck\n18-19 - start koncertu (do ustalenia)"), { start: hm(18), end: hm(21) });
+    assert.deepEqual(minutes("Godzina: wieczorne (ok. 21)"), { start: hm(21), end: hm(23) });
+    assert.deepEqual(minutes("Start najprawdopodobniej o godzinie 19:00, więcej info"), { start: hm(19), end: hm(21) });
     assert.deepEqual(minutes("Godzina: 18.00-20.30"), { start: hm(18), end: hm(20, 30) });
     assert.deepEqual(minutes("22:00 - start\n01:00 - powrót"), { start: hm(22), end: hm(27) });
-    assert.equal(minutes("04.12 - próba\n18-19 - start (do ustalenia)\nGodzina: wieczorne (ok. 21)"), null);
+  });
+
+  it("does not take dates, durations or head counts for times", () => {
+    for (const text of [
+      "Termin: 31.01.2027\nGodzina: info bliżej terminu",
+      "Godzina: wieczorna, dokładna godzina bliżej terminu",
+      "Wstępnie koncert ok. 15-20 minut. Krótkie granie 15-20 min.",
+      "Na koncert potrzebujemy około 20 osób",
+      "Termin: 04.12.2026 (piątek)",
+    ]) {
+      assert.equal(minutes(text), null, text);
+    }
   });
 
   it("prefers a schedule added in a later post, not a single mention", () => {
@@ -64,7 +79,8 @@ describe("calendar_feed", () => {
       { createdAt: "2027-01-02T10:00:00Z", body: "Godzinówka:\n16:00 - zbiórka\n18:00 - koncert" },
       { createdAt: "2027-01-03T10:00:00Z", body: "21:00 - tyle mamy salę" },
     ];
-    assert.deepEqual(findSchedule("Godzina: info bliżej terminu", updates).minutes, { start: 960, end: 1200 });
+    assert.deepEqual(minutes("Godzina: info bliżej terminu", updates), { start: 960, end: 1200 });
+    assert.deepEqual(minutes("Godzina: info bliżej terminu", updates.slice(1)), { start: 1260, end: 1380 });
   });
 
   it("folds long lines at 75 bytes without splitting characters", () => {
