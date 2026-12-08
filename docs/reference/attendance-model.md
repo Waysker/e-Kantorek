@@ -44,6 +44,16 @@ Podsumowania obecności w aplikacji liczą się domyślnie z referencji, bo to o
 jest źródłem prawdy. Przełącznik pozwala zobaczyć ten sam agregat policzony
 z danych aplikacji, żeby porównać oba wyniki.
 
+## „Nie licz do bazy”
+
+Ustalenie z 2026-12-08 (przypadek: więcej chętnych niż miejsc na graniu). Zarząd
+może wyłączyć wydarzenie z frekwencji konkretnej osoby: wypada z jej mianownika,
+a punkty wpisane za nie są pomijane. Tabela `attendance_exclusions` (migracja 047),
+zapis tylko przez `set_attendance_exclusion` (`board`/`admin`), historia
+w `change_journal`. Działa w obu źródłach podsumowania, więc procent w widoku
+„Oryginał” może się różnić od liczonego w samym arkuszu. Arkusze i eksport CSV
+tego nie uwzględniają.
+
 ## Kto wpisuje, kto ogląda
 
 - Wpisuje tylko zarząd (`board`, `admin`). Szef sekcji (`section`) nie wpisuje.

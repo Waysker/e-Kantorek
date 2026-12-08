@@ -12,7 +12,11 @@ import { CsvExportPanel } from "./attendance-manager/CsvExportPanel";
 import { SectionGridPanel, type SectionGridTile } from "./attendance-manager/SectionGridPanel";
 import { SectionMembersPanel, type SectionMemberCard } from "./attendance-manager/SectionMembersPanel";
 import { SheetCheckPanel } from "./attendance-manager/SheetCheckPanel";
-import { useAttendanceBootData, useAttendanceEntries } from "./attendance-manager/useAttendanceManagerData";
+import {
+  useAttendanceBootData,
+  useAttendanceEntries,
+  useAttendanceExclusions,
+} from "./attendance-manager/useAttendanceManagerData";
 import type {
   ForumSnapshotPayload,
   MemberRow,
@@ -442,6 +446,8 @@ export function AttendanceManagerScreen({ onBack }: AttendanceManagerScreenProps
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [lastSaveFeedback, setLastSaveFeedback] = useState<SaveFeedback | null>(null);
   const [selectedSectionKey, setSelectedSectionKey] = useState<string | null>(null);
+  // "Nie licz do bazy": rarely needed, so it is a mode entered from the bottom of the card.
+  const [isExcludeView, setIsExcludeView] = useState(false);
 
   const canWrite = Boolean(
     ATTENDANCE_WRITE_UI_ENABLED &&
@@ -646,6 +652,7 @@ export function AttendanceManagerScreen({ onBack }: AttendanceManagerScreenProps
 
   useEffect(() => {
     setPendingAttendanceByMemberId({});
+    setIsExcludeView(false);
   }, [selectedSessionKey]);
 
   const selectedCanonicalEventId = selectedSession?.event_id ?? null;
@@ -654,6 +661,12 @@ export function AttendanceManagerScreen({ onBack }: AttendanceManagerScreenProps
     isEntriesLoading,
     setEntriesByMemberId,
   } = useAttendanceEntries({
+    client: supabaseAuthClient,
+    selectedCanonicalEventId,
+    setErrorMessage,
+  });
+
+  const { excludedMemberIds, isExclusionsReady, isExclusionSaving, toggleExclusion } = useAttendanceExclusions({
     client: supabaseAuthClient,
     selectedCanonicalEventId,
     setErrorMessage,
@@ -705,9 +718,16 @@ export function AttendanceManagerScreen({ onBack }: AttendanceManagerScreenProps
   );
   const selectedSectionMembers = selectedSection?.group?.members ?? [];
   const selectedSectionSummary = useMemo(
-    () => summarizeGroupMarks(selectedSectionMembers, mergedEntriesByMemberId),
-    [mergedEntriesByMemberId, selectedSectionMembers],
+    () =>
+      summarizeGroupMarks(
+        selectedSectionMembers.filter((member) => !excludedMemberIds.has(member.member_id)),
+        mergedEntriesByMemberId,
+      ),
+    [excludedMemberIds, mergedEntriesByMemberId, selectedSectionMembers],
   );
+  const selectedSectionExcludedCount = selectedSectionMembers.filter((member) =>
+    excludedMemberIds.has(member.member_id),
+  ).length;
   const sectionGridRowsDisplay = useMemo<SectionGridTile[][]>(() => {
     return sectionGridRows.map((row) =>
       row.map((item) => {
@@ -781,7 +801,10 @@ export function AttendanceManagerScreen({ onBack }: AttendanceManagerScreenProps
       const nextRatio = getNextAttendanceRatio(ratio);
       const isRsvpHinted = rsvpHintMemberIds.has(member.member_id);
       const hasPendingOverride = Object.prototype.hasOwnProperty.call(pendingAttendanceByMemberId, member.member_id);
-      const isDisabled = !canWrite || !hasSelectedSession || isBatchSaving;
+      // Exclusions need a saved event row; points work without one.
+      const isDisabled = isExcludeView
+        ? !isExclusionsReady || isExclusionSaving
+        : !canWrite || !hasSelectedSession || isBatchSaving;
 
       return {
         kind: "member",
@@ -793,6 +816,7 @@ export function AttendanceManagerScreen({ onBack }: AttendanceManagerScreenProps
         isRsvpHinted,
         hasPendingOverride,
         isDisabled,
+        isExcluded: excludedMemberIds.has(member.member_id),
       };
     });
 
@@ -822,11 +846,19 @@ export function AttendanceManagerScreen({ onBack }: AttendanceManagerScreenProps
     selectedSectionKey,
     selectedSectionMembers,
     selectedSession,
+    excludedMemberIds,
+    isExcludeView,
+    isExclusionsReady,
+    isExclusionSaving,
   ]);
   const selectedSectionSummaryText = useMemo(
     () =>
-      `1.00: ${selectedSectionSummary.points100} · 0.75: ${selectedSectionSummary.points075} · 0.50: ${selectedSectionSummary.points050} · 0.25: ${selectedSectionSummary.points025} · 0.00: ${selectedSectionSummary.points000}`,
-    [selectedSectionSummary],
+      `1.00: ${selectedSectionSummary.points100} · 0.75: ${selectedSectionSummary.points075} · 0.50: ${selectedSectionSummary.points050} · 0.25: ${selectedSectionSummary.points025} · 0.00: ${selectedSectionSummary.points000}${
+        selectedSectionExcludedCount > 0
+          ? tr(` · poza bazą: ${selectedSectionExcludedCount}`, ` · left out: ${selectedSectionExcludedCount}`)
+          : ""
+      }`,
+    [selectedSectionExcludedCount, selectedSectionSummary],
   );
 
   function handleSetAttendance(memberId: string, attendanceRatio: number) {
@@ -1174,6 +1206,12 @@ export function AttendanceManagerScreen({ onBack }: AttendanceManagerScreenProps
 
   const markingPanel = (
     <View style={styles.card}>
+      {isExcludeView ? (
+        <View style={styles.excludeBar}>
+          <Text style={styles.excludeTitle}>{tr("Nie licz do bazy", "Leave out of base")}</Text>
+          <Button variant="secondary" label={tr("Gotowe", "Done")} onPress={() => setIsExcludeView(false)} />
+        </View>
+      ) : null}
       {!selectedSection ? (
         <SectionGridPanel rows={sectionGridRowsDisplay} onSelectSection={setSelectedSectionKey} />
       ) : (
@@ -1190,10 +1228,19 @@ export function AttendanceManagerScreen({ onBack }: AttendanceManagerScreenProps
           isBatchSaving={isBatchSaving}
           onBackToSections={() => setSelectedSectionKey(null)}
           onSetAttendance={handleSetAttendance}
+          isExcludeView={isExcludeView}
+          onToggleExclusion={(memberId) => void toggleExclusion(memberId)}
           formatMarkLabel={formatMarkLabel}
           formatAttendanceValue={formatAttendanceValue}
         />
       )}
+      {!isExcludeView && selectedCanonicalEventId ? (
+        <Pressable onPress={() => setIsExcludeView(true)} style={styles.excludeLink} accessibilityRole="button">
+          <Text style={styles.excludeLinkLabel}>
+            {tr("Nie licz komuś tego wydarzenia", "Leave this event out for someone")}
+          </Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 
@@ -1425,6 +1472,28 @@ const styles = themedStyles((colors) => ({
     borderRadius: tokens.radii.lg,
     padding: tokens.spacing.md,
     gap: tokens.spacing.sm,
+  },
+  excludeBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: tokens.spacing.sm,
+  },
+  excludeTitle: {
+    flexShrink: 1,
+    fontSize: 16,
+    fontWeight: "700",
+    color: colors.ink,
+  },
+  excludeLink: {
+    alignSelf: "flex-start",
+    minHeight: 44,
+    justifyContent: "center",
+  },
+  excludeLinkLabel: {
+    fontSize: 13,
+    color: colors.muted,
+    textDecorationLine: "underline",
   },
   monthHeader: {
     flexDirection: "row",

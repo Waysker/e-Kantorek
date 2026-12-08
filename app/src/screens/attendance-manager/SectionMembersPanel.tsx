@@ -18,6 +18,7 @@ export type SectionMemberCard =
     isRsvpHinted: boolean;
     hasPendingOverride: boolean;
     isDisabled: boolean;
+    isExcluded: boolean;
   }
   | {
     kind: "placeholder";
@@ -36,6 +37,8 @@ type SectionMembersPanelProps = {
   pendingChangesCount: number;
   isBatchSaving: boolean;
   onBackToSections: () => void;
+  isExcludeView: boolean;
+  onToggleExclusion: (memberId: string) => void;
   onSetAttendance: (memberId: string, nextRatio: 0 | 1 | 0.75 | 0.5 | 0.25) => void;
   formatMarkLabel: (mark: 0 | 1 | 0.75 | 0.5 | 0.25) => string;
   formatAttendanceValue: (mark: 0 | 1 | 0.75 | 0.5 | 0.25) => string;
@@ -76,23 +79,31 @@ export function SectionMembersPanel({
   onSetAttendance,
   formatMarkLabel,
   formatAttendanceValue,
+  isExcludeView,
+  onToggleExclusion,
 }: SectionMembersPanelProps) {
   function renderCard(item: SectionMemberCard) {
         if (item.kind === "placeholder") {
           return <View style={styles.placeholderCell} />;
         }
-        const colors = markColors(item.mark);
+        const colors = markColors(item.isExcluded ? 0 : item.mark);
+        const valueText = item.isExcluded ? "—" : formatAttendanceValue(item.mark);
 
         return (
           <View style={[styles.cell, memberGridColumns > 1 && styles.cellMultiCol]}>
             <Pressable
               disabled={item.isDisabled}
-              onPress={() => onSetAttendance(item.memberId, item.nextRatio)}
+              onPress={() =>
+                isExcludeView ? onToggleExclusion(item.memberId) : onSetAttendance(item.memberId, item.nextRatio)
+              }
               accessibilityRole="button"
-              accessibilityLabel={`${item.fullName}, ${formatMarkLabel(item.mark)}`}
+              accessibilityLabel={`${item.fullName}, ${
+                item.isExcluded ? tr("poza bazą", "left out") : formatMarkLabel(item.mark)
+              }`}
+              accessibilityState={isExcludeView ? { selected: item.isExcluded } : undefined}
               style={(state) => [
                 styles.row,
-                item.mark === 1 && styles.rowPresent,
+                item.mark === 1 && !item.isExcluded && styles.rowPresent,
                 item.isRsvpHinted && item.mark === 0 && styles.rowHinted,
                 item.hasPendingOverride && styles.rowPending,
                 item.isDisabled && styles.rowDisabled,
@@ -105,10 +116,13 @@ export function SectionMembersPanel({
                 <Text numberOfLines={2} style={styles.name}>
                   {item.fullName}
                 </Text>
-                {item.isRsvpHinted || item.hasPendingOverride ? (
+                {item.isRsvpHinted || item.hasPendingOverride || item.isExcluded ? (
                   <View style={styles.metaRow}>
                     {item.isRsvpHinted ? (
                       <Text style={styles.hintBadge}>{tr("✓ forum", "✓ forum")}</Text>
+                    ) : null}
+                    {item.isExcluded ? (
+                      <Text style={styles.excludedLabel}>{tr("poza bazą", "left out")}</Text>
                     ) : null}
                     {item.hasPendingOverride ? (
                       <Text style={styles.pendingLabel}>{tr("do zapisu", "unsaved")}</Text>
@@ -118,7 +132,7 @@ export function SectionMembersPanel({
               </View>
               <View style={[styles.markPill, { backgroundColor: colors.bg }]}>
                 <Text style={[styles.markLabel, { color: colors.fg }]}>
-                  {formatAttendanceValue(item.mark)}
+                  {valueText}
                 </Text>
               </View>
             </Pressable>
@@ -143,10 +157,15 @@ export function SectionMembersPanel({
         </View>
       </View>
       <Text style={styles.hint}>
-        {tr(
-          "Kliknij osobę, aby zmienić punkty: 0 → 1 → 0,75 → 0,5 → 0,25 → 0.",
-          "Tap a person to cycle points: 0 → 1 → 0.75 → 0.5 → 0.25 → 0.",
-        )}
+        {isExcludeView
+          ? tr(
+              "Kliknięcie od razu zapisuje: tej osobie wydarzenie nie liczy się do frekwencji.",
+              "A tap saves at once: the event does not count toward this person's attendance.",
+            )
+          : tr(
+              "Kliknij osobę, aby zmienić punkty: 0 → 1 → 0,75 → 0,5 → 0,25 → 0.",
+              "Tap a person to cycle points: 0 → 1 → 0.75 → 0.5 → 0.25 → 0.",
+            )}
       </Text>
 
       {!hasMembers ? (
@@ -279,6 +298,11 @@ const styles = themedStyles((colors) => ({
     fontSize: 11,
     fontWeight: "600",
     color: colors.successInk,
+  },
+  excludedLabel: {
+    fontSize: 11,
+    fontWeight: "600",
+    color: colors.muted,
   },
   pendingLabel: {
     fontSize: 11,
