@@ -110,9 +110,9 @@ Zasady:
 
 ### Historia grupy (migracja 045)
 
-Zwykły przebieg widzi tylko najnowsze wpisy. Całą historię (ok. 1490 wpisów od lutego 2016) kopiuje
+Zwykły przebieg widzi tylko najnowsze wpisy. Całą historię (ponad 2100 wpisów od lutego 2016) kopiuje
 jednorazowo `install.sh history`: przewija grupę do pierwszego wpisu i wysyła to, co pokazuje lista
-(treść, liczba polubień, wyniki ankiet, 1–2 komentarze), bez obrazków w przeglądarce; ok. godziny,
+(treść, liczba polubień, wyniki ankiet, 1–2 komentarze), bez obrazków w przeglądarce; ok. pół godziny, przeglądarka dostaje 4 GB pamięci (3 GB nie wystarczyło),
 w tle (`journalctl -u ekantorek-facebook-history -f`), timer w tym czasie stoi i potem wraca.
 Powtórne uruchomienie jest bezpieczne. Komentarze, listy polubień i głosujących starych wpisów
 dociąga potem zwykły przebieg z kolejki (`facebook_backfill_queue`, `FACEBOOK_SYNC_BACKFILL` = 10 na
