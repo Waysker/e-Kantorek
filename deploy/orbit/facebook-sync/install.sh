@@ -9,6 +9,10 @@
 #       the bot once and shows the log. Does not enable the timer.
 #   sudo bash deploy/orbit/facebook-sync/install.sh enable
 #       normal range (3 pages, 30 days) and the timer on.
+#   sudo bash deploy/orbit/facebook-sync/install.sh history
+#       migration 045, the new unit, then copies the whole group history in the
+#       background (about an hour; the timer is off meanwhile and comes back).
+#       Log: journalctl -u ekantorek-facebook-history -f
 #   sudo bash deploy/orbit/facebook-sync/install.sh session
 #       replaces the session with /tmp/facebook-state.json (after login.mjs).
 #
@@ -95,11 +99,30 @@ SQL
     systemctl enable --now ekantorek-facebook-sync.timer
     systemctl list-timers ekantorek-facebook-sync.timer --no-pager
     ;;
+  history)
+    echo "== migration 045"
+    psql_postgres < "$REPO/app/supabase/migrations/045_feed_facebook_history.sql"
+    echo "== unit"
+    install -o root -g root -m 644 "$HERE/ekantorek-facebook-sync.service" /etc/systemd/system/
+    systemctl daemon-reload
+    echo "== history run in the background"
+    systemctl stop ekantorek-facebook-sync.timer
+    while systemctl is-active --quiet ekantorek-facebook-sync.service \
+       || [ "$(systemctl show -p ActiveState --value ekantorek-facebook-sync.service)" = activating ]; do sleep 10; done
+    systemd-run --unit=ekantorek-facebook-history --collect /bin/sh -c "\
+      /usr/bin/docker run --rm --name ekantorek-facebook-history \
+        --user 1000:1000 --memory 3g --shm-size 1g --cap-drop ALL --security-opt no-new-privileges \
+        --env-file $ENV_FILE -e HOME=/tmp -e FACEBOOK_STATE_FILE=/state/facebook-state.json \
+        -v $REPO:/repo -v $STATE_DIR:/state -w /repo/deploy/orbit/facebook-sync \
+        mcr.microsoft.com/playwright:v1.65.2-noble node sync.mjs --history; \
+      systemctl start ekantorek-facebook-sync.timer"
+    echo "started; log: journalctl -u ekantorek-facebook-history -f"
+    ;;
   session)
     install_session
     ;;
   *)
-    echo "usage: $0 install|enable|session" >&2
+    echo "usage: $0 install|enable|history|session" >&2
     exit 2
     ;;
 esac

@@ -216,6 +216,11 @@ export function PollView({
   const [people, setPeople] = useState<{ title: string; load: () => Promise<string[]> } | null>(null);
   const showResults = voted && !editing;
   const total = Math.max(1, ...poll.options.map((option) => option.votes));
+  const [showAll, setShowAll] = useState(false);
+  // Long polls (only from Facebook): the most voted first, the rest on demand.
+  const long = poll.options.length > 10;
+  const ranked = long ? [...poll.options].sort((a, b) => b.votes - a.votes) : poll.options;
+  const visibleOptions = long && !showAll ? ranked.slice(0, 10) : ranked;
 
   async function submit(optionIds: string[]) {
     setBusy(true);
@@ -245,7 +250,7 @@ export function PollView({
   return (
     <View style={styles.poll}>
       <Text style={styles.pollQuestion}>{poll.question}</Text>
-      {poll.options.map((option) => {
+      {visibleOptions.map((option) => {
         const selected = showResults ? option.mine : picked.includes(option.id);
         return (
           <Pressable
@@ -284,6 +289,13 @@ export function PollView({
           </Pressable>
         );
       })}
+      {visibleOptions.length < poll.options.length ? (
+        <Pressable onPress={() => setShowAll(true)} hitSlop={8} accessibilityRole="button">
+          <Text style={styles.linkSmall}>
+            {tr(`Pokaż wszystkie (${poll.options.length})`, `Show all (${poll.options.length})`)}
+          </Text>
+        </Pressable>
+      ) : null}
       {error ? <Notice tone="error">{error}</Notice> : null}
       <View style={styles.pollFooter}>
         <Text style={styles.meta}>
