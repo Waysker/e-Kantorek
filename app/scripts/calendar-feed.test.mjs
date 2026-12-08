@@ -3,8 +3,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { buildCalendar } from "../supabase/functions/calendar_feed/ical.ts";
-import { findSchedule } from "../supabase/functions/calendar_feed/schedule.ts";
+
+// A computed path, so that tsc (which reads this file) does not follow it into
+// the edge function: Deno needs the ".ts" in its imports, tsc rejects it.
+const load = (file) => import(new URL(`../supabase/functions/calendar_feed/${file}.ts`, import.meta.url).href);
+const { buildCalendar } = await load("ical");
+const { findSchedule } = await load("schedule");
 
 const generatedAt = new Date("2026-12-08T10:00:00Z");
 
