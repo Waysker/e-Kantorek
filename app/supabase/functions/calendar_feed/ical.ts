@@ -19,7 +19,7 @@ function stripTitleDatePrefix(title: string): string {
 }
 
 function escapeText(value: string): string {
-  return value.replace(/\\/g, "\\\\").replace(/;/g, "\;").replace(/,/g, "\\,");
+  return value.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,");
 }
 
 // Lines longer than 75 bytes continue on the next line after a space; a

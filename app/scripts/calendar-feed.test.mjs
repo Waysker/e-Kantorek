@@ -24,7 +24,7 @@ describe("calendar_feed", () => {
     assert.match(text, /^BEGIN:VCALENDAR\r\n/);
     assert.match(text, /\r\nUID:forum-event-1129@e-kantorek\r\n/);
     assert.match(text, /\r\nDTSTART:20270530T170000Z\r\nDTEND:20270530T200000Z\r\n/);
-    assert.match(text, /\r\nSUMMARY:Koncert\\, urodzinowy\; finał\r\n/);
+    assert.match(text, /\r\nSUMMARY:Koncert\\, urodzinowy\\; finał\r\n/);
     assert.match(text, /\r\nLOCATION:Klub Studio\r\n/);
     assert.doesNotMatch(text, /publikujemy/);
     assert.match(text, /END:VCALENDAR\r\n$/);
