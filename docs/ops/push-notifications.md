@@ -74,3 +74,20 @@ Z KeePassXC:
 
 `select cron.unschedule('push_new_events_5m');` (zapis, przez użytkownika). Aplikacja dalej
 pokazuje przełącznik, ale nic nie przychodzi; całkiem: usuń zmienną GitHub i zrób deploy.
+
+## Metryki dla administratora (migracja 046)
+
+„Zarząd” → „Powiadomienia” (tylko `admin`): kto ma włączone powiadomienia i na czym, oraz
+ostatnie 30 wpisów i wydarzeń z liczbami i nazwiskami (dostali, otworzyli z powiadomienia,
+otworzyli, widzieli na liście). Członkowie czytają o tym w „Ja”.
+
+- `push_sends`: zapisuje funkcja `push_new_events` (nowe wpisy i wydarzenia; zbiorcze
+  powiadomienia i próbne nie mają identyfikatora, więc ich nie liczymy).
+- `activity_views`: zapisuje aplikacja przez RPC `record_activity`. „Widział” = wpis był na
+  ekranie w Kantorku przez sekundę (tylko web).
+- Odczyt tylko przez `admin_push_overview()`; tabele są zamknięte dla klientów.
+- Wdrożenie: `git pull`, potem `bash deploy/orbit/push-metrics-setup.sh`. Wycofanie funkcji:
+  kopia w `supabase-selfhost-test/push_new_events.bak-046` (migracja tylko dodaje).
+
+Gdy po „Włącz” przeglądarka nie da zgody (np. telefon blokuje powiadomienia Chrome),
+aplikacja mówi o tym zamiast po cichu zostawić „Wyłączone”.

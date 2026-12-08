@@ -7,6 +7,7 @@ import type { Session } from "@supabase/supabase-js";
 import type { OraghInstrument } from "./src/auth/instruments";
 import { isSupabaseAuthConfigured, supabaseAuthClient } from "./src/auth/supabaseAuthClient";
 import { usePushNotifications } from "./src/push/usePushNotifications";
+import { recordActivity } from "./src/push/activityApi";
 import { NotificationsPrompt } from "./src/ui/NotificationsPrompt";
 import { PullToRefresh } from "./src/ui/PullToRefresh";
 import { FeedComposeScreen, FeedPostScreen, FeedScreen } from "./src/feed/FeedScreens";
@@ -43,6 +44,7 @@ import { AttendanceSummaryScreen } from "./src/screens/AttendanceSummaryScreen";
 import { ProfileScreen } from "./src/screens/ProfileScreen";
 import { RegisterScreen } from "./src/screens/RegisterScreen";
 import { InstrumentMappingScreen } from "./src/screens/InstrumentMappingScreen";
+import { PushOverviewScreen } from "./src/screens/PushOverviewScreen";
 import { RoleManagementScreen } from "./src/screens/RoleManagementScreen";
 import { SetlistScreen } from "./src/screens/SetlistScreen";
 import { SquadScreen } from "./src/screens/SquadScreen";
@@ -285,6 +287,7 @@ function isValidAppRoute(value: unknown): value is AppRoute {
     candidate.name === "attendanceManager" ||
     candidate.name === "attendanceSummary" ||
     candidate.name === "roleManagement" ||
+    candidate.name === "pushOverview" ||
     candidate.name === "feed" ||
     candidate.name === "feedCompose"
   ) {
@@ -529,12 +532,25 @@ function AppContent() {
     };
   }, [isWeb]);
 
+  const openedEventId = route.name === "eventDetail" ? route.eventId : null;
+  useEffect(() => {
+    if (openedEventId && authenticatedUserId) {
+      recordActivity("event", [openedEventId], "open");
+    }
+  }, [openedEventId, authenticatedUserId]);
+
   useEffect(() => {
     if (state.status !== "ready" || !pendingEventIdRef.current) {
       return;
     }
     const target = pendingEventIdRef.current;
     pendingEventIdRef.current = null;
+    // Only a tapped notification gets here (sw.js: ?post= / ?event= or a message).
+    if (target.startsWith("post:")) {
+      recordActivity("post", [target.slice("post:".length)], "push");
+    } else {
+      recordActivity("event", [target], "push");
+    }
     if (target.startsWith("post:")) {
       resetToRoute({ name: "feed" });
       pushRoute({ name: "feedPost", postId: target.slice("post:".length) });
@@ -1145,6 +1161,8 @@ function AppContent() {
     ...(canViewAttendanceSummary ? (["summary"] as const) : []),
     ...(canManageRoles ? (["roles"] as const) : []),
     ...(canManageInstrumentMapping ? (["instruments"] as const) : []),
+    // Who has notifications and who looks: admins only, like roles.
+    ...(canManageRoles ? (["push"] as const) : []),
   ];
   // The old attendance hub route now opens the first attendance tool directly.
   const activeBoardSection =
@@ -1268,6 +1286,10 @@ function AppContent() {
     }
     if (section === "roles") {
       resetToRoute({ name: "roleManagement" });
+      return;
+    }
+    if (section === "push") {
+      resetToRoute({ name: "pushOverview" });
       return;
     }
     resetToRoute({ name: "instrumentMapping" });
@@ -1554,6 +1576,15 @@ function AppContent() {
       case "roleManagement":
         return canManageRoles ? (
           <RoleManagementScreen currentUserId={effectiveCurrentUser.id} />
+        ) : (
+          <MissingEventScreen
+            onBack={() => goBack({ name: "events" })}
+            title={tr("Brak uprawnień", "No permission")}
+          />
+        );
+      case "pushOverview":
+        return canManageRoles ? (
+          <PushOverviewScreen />
         ) : (
           <MissingEventScreen
             onBack={() => goBack({ name: "events" })}
