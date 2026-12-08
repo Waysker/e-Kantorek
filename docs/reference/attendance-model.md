@@ -54,6 +54,15 @@ w `change_journal`. Działa w obu źródłach podsumowania, więc procent w wido
 „Oryginał” może się różnić od liczonego w samym arkuszu. Arkusze i eksport CSV
 tego nie uwzględniają.
 
+## Które wydarzenie to która kolumna
+
+Wpisy z aplikacji, powiązanie z forum i „nie licz do bazy” trzymają się
+`event_id`, więc synchronizacja rozpoznaje wydarzenie po dacie i tytule, a po
+kolumnie tylko przy zmianie nazwy albo poprawce daty
+(`sheet_to_supabase_sync/event_identity.mjs`). Wydarzenie założone w aplikacji
+dostaje kolumnę, gdy pojawi się ona w arkuszu. Dopóki jej nie ma, widok
+„Oryginał” go nie liczy.
+
 ## Kto wpisuje, kto ogląda
 
 - Wpisuje tylko zarząd (`board`, `admin`). Szef sekcji (`section`) nie wpisuje.

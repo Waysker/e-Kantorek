@@ -585,7 +585,7 @@ export function AttendanceSummaryScreen({ onBack, canSwitchSource = false }: Att
             .order("full_name", { ascending: true }),
           supabaseAuthClient
             .from("events")
-            .select("event_id")
+            .select("event_id,source_column")
             .gte("event_date", scopeStartDate)
             .lte("event_date", scopeEndDate)
             .order("event_date", { ascending: true }),
@@ -619,7 +619,7 @@ export function AttendanceSummaryScreen({ onBack, canSwitchSource = false }: Att
         const hasSyncMetadataError = Boolean(latestSyncRunResult.error);
         setLatestRefSyncAt(latestSyncFinishedAt || null);
 
-        const events = (eventsResult.data ?? []) as Array<{ event_id: string }>;
+        const events = (eventsResult.data ?? []) as Array<{ event_id: string; source_column: string | null }>;
 
         const eventIds = events
           .map((event) => normalizeWhitespace(event.event_id))
@@ -635,9 +635,14 @@ export function AttendanceSummaryScreen({ onBack, canSwitchSource = false }: Att
 
         // App-entered attendance covers only the events the board entered in the
         // app; counting the others as absences would skew the comparison.
+        // The original counts only what is in the sheet: an event the app created
+        // before the sheet had its column would otherwise be counted twice.
+        const enteredEventIds = new Set(entries.map((entry) => entry.event_id));
         const countedEventIds = source === "app"
-          ? Array.from(new Set(entries.map((entry) => entry.event_id)))
-          : eventIds;
+          ? Array.from(enteredEventIds)
+          : events
+            .filter((event) => event.source_column || enteredEventIds.has(event.event_id))
+            .map((event) => event.event_id);
         const eventsCount = countedEventIds.length;
         setTotalEvents(eventsCount);
 
