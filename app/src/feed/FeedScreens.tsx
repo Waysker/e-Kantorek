@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Platform, Pressable, ScrollView, Switch, Text, View, useWindowDimensions } from "react-native";
 
 import { tr } from "../i18n";
+import { SeenMarker } from "../push/SeenMarker";
+import { recordActivity } from "../push/activityApi";
 import { textStyles } from "../theme/text";
 import { colors, themedStyles } from "../theme/theme";
 import { tokens } from "../theme/tokens";
@@ -155,13 +157,14 @@ export function FeedScreen({
           {results === null && !error ? <ActivityIndicator color={colors.brand} /> : null}
           {results && results.length === 0 ? <EmptyState>{tr("Nic nie znaleziono.", "Nothing found.")}</EmptyState> : null}
           {(results ?? []).map((post) => (
-            <PostCard
-              key={post.id}
-              post={post}
-              onOpen={() => onOpenPost(post.id)}
-              onChanged={(next) => setResults((current) => (current ?? []).map((item) => (item.id === next.id ? next : item)))}
-              onReload={() => void reloadOne(post.id)}
-            />
+            <SeenMarker key={post.id} postId={post.id}>
+              <PostCard
+                post={post}
+                onOpen={() => onOpenPost(post.id)}
+                onChanged={(next) => setResults((current) => (current ?? []).map((item) => (item.id === next.id ? next : item)))}
+                onReload={() => void reloadOne(post.id)}
+              />
+            </SeenMarker>
           ))}
         </>
       ) : null}
@@ -172,13 +175,14 @@ export function FeedScreen({
         </EmptyState>
       ) : null}
       {(searching ? [] : posts ?? []).map((post) => (
-        <PostCard
-          key={post.id}
-          post={post}
-          onOpen={() => onOpenPost(post.id)}
-          onChanged={(next) => setPosts((current) => (current ?? []).map((item) => (item.id === next.id ? next : item)))}
-          onReload={() => void reloadOne(post.id)}
-        />
+        <SeenMarker key={post.id} postId={post.id}>
+          <PostCard
+            post={post}
+            onOpen={() => onOpenPost(post.id)}
+            onChanged={(next) => setPosts((current) => (current ?? []).map((item) => (item.id === next.id ? next : item)))}
+            onReload={() => void reloadOne(post.id)}
+          />
+        </SeenMarker>
       ))}
       {hasMore && !searching ? (
         <Button
@@ -230,6 +234,10 @@ export function FeedPostScreen({
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    recordActivity("post", [postId], "open");
+  }, [postId]);
 
   async function run(action: () => Promise<void>) {
     setError(null);

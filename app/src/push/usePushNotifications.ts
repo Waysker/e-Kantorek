@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Platform } from "react-native";
 
 import { supabaseAuthClient } from "../auth/supabaseAuthClient";
+import { tr } from "../i18n";
 
 // Expo inlines EXPO_PUBLIC_* at build time (GitHub variable VAPID_PUBLIC_KEY in
 // the deploy workflows). Not a secret: browsers need it to subscribe.
@@ -171,11 +172,23 @@ export function usePushNotifications(userId: string | null): PushNotifications {
     try {
       const permission = await Notification.requestPermission();
       // A "no" in the browser's dialog ends the Start card; a "yes" ends it
-      // once saved; an error keeps it, with the message.
-      if (permission !== "granted") {
+      // once saved; an error or no answer keeps it, with the message.
+      if (permission === "denied") {
         writeAnswered();
         setAnswered(true);
-        setState(permission === "denied" ? "blocked" : "off");
+        setState("blocked");
+        return;
+      }
+      if (permission !== "granted") {
+        // The dialog never showed (e.g. the phone blocks the browser's
+        // notifications) or was closed: say so instead of just falling back.
+        setState("off");
+        setErrorMessage(
+          tr(
+            "Przeglądarka nie dała zgody. Sprawdź w ustawieniach telefonu, czy może wysyłać powiadomienia, i spróbuj ponownie.",
+            "The browser gave no permission. Check in the phone's settings that it may send notifications, and try again.",
+          ),
+        );
         return;
       }
       const registration = await getRegistration();

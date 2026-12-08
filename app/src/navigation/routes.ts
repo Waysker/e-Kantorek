@@ -1,5 +1,5 @@
 export type PrimaryTab = "home" | "events" | "feed" | "board" | "profile";
-export type BoardSection = "attendance" | "summary" | "roles" | "instruments";
+export type BoardSection = "attendance" | "summary" | "roles" | "instruments" | "push";
 export type AttendanceFocusStatus = "going" | "not_going";
 
 export type AppRoute =
@@ -14,6 +14,7 @@ export type AppRoute =
   | { name: "attendanceManager" }
   | { name: "attendanceSummary" }
   | { name: "roleManagement" }
+  | { name: "pushOverview" }
   | { name: "instrumentMapping" }
   | { name: "orchestraAttendance" }
   | { name: "feed" }
@@ -45,6 +46,7 @@ export function routeToTab(route: AppRoute): PrimaryTab {
     route.name === "attendanceManager" ||
     route.name === "attendanceSummary" ||
     route.name === "roleManagement" ||
+    route.name === "pushOverview" ||
     route.name === "instrumentMapping"
   ) {
     return "board";
@@ -65,6 +67,9 @@ export function routeToBoardSection(route: AppRoute): BoardSection | null {
   }
   if (route.name === "instrumentMapping") {
     return "instruments";
+  }
+  if (route.name === "pushOverview") {
+    return "push";
   }
   return null;
 }

@@ -146,6 +146,8 @@ async function deliver(
   let failed = 0;
   const gone: string[] = [];
   const errors: Array<{ status: number; body: string }> = [];
+  // Who got which post or event (push_sends, migration 046).
+  const sent: Array<{ kind: "post" | "event"; ref_id: string; profile_id: string }> = [];
 
   for (const subscription of subscriptions) {
     let subscriptionFailed = false;
@@ -164,6 +166,13 @@ async function deliver(
         }
         if (result.status >= 200 && result.status < 300) {
           delivered += 1;
+          if (payload.postId || payload.eventId) {
+            sent.push({
+              kind: payload.postId ? "post" : "event",
+              ref_id: (payload.postId ?? payload.eventId) as string,
+              profile_id: subscription.profile_id,
+            });
+          }
         } else {
           subscriptionFailed = true;
           failed += 1;
@@ -187,6 +196,18 @@ async function deliver(
             : { failure_count: 0, last_sent_at: new Date().toISOString() },
         )
         .eq("id", subscription.id);
+    }
+  }
+
+  if (sent.length > 0) {
+    // A person with two devices counts once. Only a statistic: a failure here
+    // (e.g. before migration 046) must not fail the run.
+    const rows = [...new Map(sent.map((row) => [`${row.kind}:${row.ref_id}:${row.profile_id}`, row])).values()];
+    const { error } = await client
+      .from("push_sends")
+      .upsert(rows, { onConflict: "kind,ref_id,profile_id", ignoreDuplicates: true });
+    if (error) {
+      console.warn("push_sends not recorded:", error.message);
     }
   }
 
