@@ -1,3 +1,4 @@
+import { matchSheetEvents } from "./event_identity.mjs";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 
 type SupabaseAdminClient = SupabaseClient<any, "public", any>;
@@ -669,10 +670,6 @@ function dayFromIsoDate(isoDate: string): number {
 
 function monthFromIsoDate(isoDate: string): number {
   return Number(isoDate.slice(5, 7));
-}
-
-function sourceCellKey(sheetId: string, gid: string, columnRef: string): string {
-  return `${sheetId}::${gid}::${columnRef}`;
 }
 
 function parseSheetSource(candidate: unknown): SheetSource | null {
@@ -1665,108 +1662,69 @@ async function pruneStaleAttendanceEntries(
   return prunedCount;
 }
 
-async function alignEventIdsToExistingSourceCells(
+// Keeps each sheet column on the database row of the same event (event_identity.mjs).
+async function alignEventIdsToExistingEvents(
   supabaseAdmin: SupabaseAdminClient,
   events: EventRecord[],
   attendanceEntries: AttendanceEntryRecord[],
 ): Promise<{
   events: EventRecord[];
   attendanceEntries: AttendanceEntryRecord[];
+  releaseCellIds: string[];
+  displacedIds: string[];
   remappedEventIdsCount: number;
 }> {
-  if (events.length === 0) {
-    return {
-      events,
-      attendanceEntries,
-      remappedEventIdsCount: 0,
-    };
-  }
-
-  const sourceSheetIds = Array.from(new Set(events.map((event) => event.source_sheet_id)));
-  const sourceGids = Array.from(new Set(events.map((event) => event.source_gid)));
-  const sourceColumns = Array.from(new Set(events.map((event) => event.source_column)));
-
-  const { data, error } = await supabaseAdmin
-    .from("events")
-    .select("event_id,source_sheet_id,source_gid,source_column")
-    .in("source_sheet_id", sourceSheetIds)
-    .in("source_gid", sourceGids)
-    .in("source_column", sourceColumns);
-
-  if (error) {
-    throw new Error(`Failed to load existing events for source-cell reconciliation: ${error.message}`);
-  }
-
-  const existingEventIdBySourceCell = new Map<string, string>();
-  for (const row of (data ?? []) as Array<{
-    event_id: string;
-    source_sheet_id: string;
-    source_gid: string;
-    source_column: string;
-  }>) {
-    const key = sourceCellKey(row.source_sheet_id, row.source_gid, row.source_column);
-    if (!existingEventIdBySourceCell.has(key)) {
-      existingEventIdBySourceCell.set(key, row.event_id);
+  const existing: EventRecord[] = [];
+  for (let start = 0; events.length > 0; start += 1000) {
+    const { data, error } = await supabaseAdmin
+      .from("events")
+      .select("event_id,title,event_date,source_sheet_id,source_gid,source_column")
+      .order("event_id", { ascending: true })
+      .range(start, start + 999);
+    if (error) {
+      throw new Error(`Failed to load existing events for reconciliation: ${error.message}`);
+    }
+    existing.push(...((data ?? []) as EventRecord[]));
+    if ((data ?? []).length < 1000) {
+      break;
     }
   }
 
-  const remapEventId = new Map<string, string>();
-  const reconciledEvents = events.map((event) => {
-    const key = sourceCellKey(event.source_sheet_id, event.source_gid, event.source_column);
-    const existingEventId = existingEventIdBySourceCell.get(key);
-    if (!existingEventId || existingEventId === event.event_id) {
-      return event;
-    }
-    remapEventId.set(event.event_id, existingEventId);
-    return {
-      ...event,
-      event_id: existingEventId,
-    };
-  });
-
-  if (remapEventId.size === 0) {
-    return {
-      events,
-      attendanceEntries,
-      remappedEventIdsCount: 0,
-    };
-  }
-
-  const dedupedEventsById = new Map<string, EventRecord>();
-  for (const event of reconciledEvents) {
-    if (!dedupedEventsById.has(event.event_id)) {
-      dedupedEventsById.set(event.event_id, event);
-    }
-  }
-
-  const dedupedAttendanceByMemberEvent = new Map<string, AttendanceEntryRecord>();
-  for (const entry of attendanceEntries) {
-    const mappedEventId = remapEventId.get(entry.event_id) ?? entry.event_id;
-    const key = `${entry.member_id}::${mappedEventId}`;
-    const previous = dedupedAttendanceByMemberEvent.get(key);
-    if (!previous) {
-      dedupedAttendanceByMemberEvent.set(key, {
-        ...entry,
-        event_id: mappedEventId,
-      });
-      continue;
-    }
-
-    const previousUpdatedAt = normalizeWhitespace(previous.source_updated_at);
-    const currentUpdatedAt = normalizeWhitespace(entry.source_updated_at);
-    if (currentUpdatedAt > previousUpdatedAt) {
-      dedupedAttendanceByMemberEvent.set(key, {
-        ...entry,
-        event_id: mappedEventId,
-      });
-    }
-  }
-
+  const { idMap, releaseCellIds, displacedIds } = matchSheetEvents(events, existing);
   return {
-    events: Array.from(dedupedEventsById.values()),
-    attendanceEntries: Array.from(dedupedAttendanceByMemberEvent.values()),
-    remappedEventIdsCount: remapEventId.size,
+    events: events.map((event) => ({ ...event, event_id: idMap.get(event.event_id) ?? event.event_id })),
+    attendanceEntries: attendanceEntries.map((entry) => ({
+      ...entry,
+      event_id: idMap.get(entry.event_id) ?? entry.event_id,
+    })),
+    releaseCellIds,
+    displacedIds,
+    remappedEventIdsCount: events.filter((event) => idMap.get(event.event_id) !== event.event_id).length,
   };
+}
+
+// The source-cell index is unique, so moved rows give up their cell before the
+// upsert. A row whose column is gone keeps its app data but loses the sheet entries.
+async function releaseSourceCells(
+  supabaseAdmin: SupabaseAdminClient,
+  releaseCellIds: string[],
+  displacedIds: string[],
+): Promise<void> {
+  if (releaseCellIds.length > 0) {
+    const { error } = await supabaseAdmin
+      .from("events")
+      .update({ source_column: null })
+      .in("event_id", releaseCellIds);
+    if (error) {
+      throw new Error(`Failed to release moved sheet columns: ${error.message}`);
+    }
+  }
+  if (displacedIds.length > 0) {
+    const { error } = await supabaseAdmin.from("attendance_entries").delete().in("event_id", displacedIds);
+    if (error) {
+      throw new Error(`Failed to prune entries of removed columns: ${error.message}`);
+    }
+  }
 }
 
 function pruneDateOnlyDuplicateEvents(
@@ -2578,15 +2536,17 @@ Deno.serve(async (request) => {
       summary.attendance_entries_dropped_date_only_duplicates =
         validAttendanceEntriesInitial.length - prunedValidAttendanceEntries.length;
 
-      const alignedBySourceCells = await alignEventIdsToExistingSourceCells(
+      const alignedEvents = await alignEventIdsToExistingEvents(
         supabaseAdmin,
         prunedValidEvents,
         prunedValidAttendanceEntries,
       );
-      const finalValidEvents = alignedBySourceCells.events;
-      const finalValidAttendanceEntries = alignedBySourceCells.attendanceEntries;
+      const finalValidEvents = alignedEvents.events;
+      const finalValidAttendanceEntries = alignedEvents.attendanceEntries;
       const finalValidEventIds = new Set(finalValidEvents.map((event) => event.event_id));
-      summary.events_remapped_to_existing_source_cell = alignedBySourceCells.remappedEventIdsCount;
+      summary.events_remapped_to_existing_event = alignedEvents.remappedEventIdsCount;
+      summary.events_released_source_cell = alignedEvents.releaseCellIds.length;
+      summary.events_removed_from_sheet = alignedEvents.displacedIds.length;
 
       await upsertInBatches(
         supabaseAdmin,
@@ -2594,6 +2554,7 @@ Deno.serve(async (request) => {
         mergedPreflight.members as unknown as Record<string, unknown>[],
         "member_id",
       );
+      await releaseSourceCells(supabaseAdmin, alignedEvents.releaseCellIds, alignedEvents.displacedIds);
       await upsertInBatches(
         supabaseAdmin,
         "events",
