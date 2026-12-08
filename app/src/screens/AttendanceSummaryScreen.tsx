@@ -54,6 +54,7 @@ type MemberSummaryRow = {
   fullName: string;
   points: number;
   percent: number;
+  excludedCount: number;
 };
 
 type SectionSummary = {
@@ -410,6 +411,33 @@ async function fetchAttendanceEntriesForEvents(
   return allRows;
 }
 
+// "Nie licz do bazy" (migration 047), applied to both sources.
+async function fetchExclusionsForEvents(eventIds: string[]): Promise<Array<{ event_id: string; member_id: string }>> {
+  if (!supabaseAuthClient || eventIds.length === 0) {
+    return [];
+  }
+
+  const allRows: Array<{ event_id: string; member_id: string }> = [];
+  for (let pageStart = 0; ; pageStart += ATTENDANCE_ENTRIES_PAGE_SIZE) {
+    const { data, error } = await supabaseAuthClient
+      .from("attendance_exclusions")
+      .select("event_id,member_id")
+      .in("event_id", eventIds)
+      .order("event_id", { ascending: true })
+      .order("member_id", { ascending: true })
+      .range(pageStart, pageStart + ATTENDANCE_ENTRIES_PAGE_SIZE - 1);
+
+    if (error) {
+      throw new Error(error.message);
+    }
+
+    allRows.push(...(data ?? []));
+    if ((data ?? []).length < ATTENDANCE_ENTRIES_PAGE_SIZE) {
+      return allRows;
+    }
+  }
+}
+
 export function AttendanceSummaryScreen({ onBack, canSwitchSource = false }: AttendanceSummaryScreenProps) {
   const { width: viewportWidth } = useWindowDimensions();
   const isDesktopLayout = viewportWidth >= tokens.breakpoints.desktop;
@@ -613,6 +641,17 @@ export function AttendanceSummaryScreen({ onBack, canSwitchSource = false }: Att
         const eventsCount = countedEventIds.length;
         setTotalEvents(eventsCount);
 
+        const exclusions = await fetchExclusionsForEvents(countedEventIds);
+        if (isDisposed) {
+          return;
+        }
+        const excludedKeys = new Set<string>();
+        const excludedCountByMemberId = new Map<string, number>();
+        for (const row of exclusions) {
+          excludedKeys.add(`${row.member_id}|${row.event_id}`);
+          excludedCountByMemberId.set(row.member_id, (excludedCountByMemberId.get(row.member_id) ?? 0) + 1);
+        }
+
         let changedAfterSyncCount = 0;
         for (const entry of entries) {
           const updatedAt = normalizeWhitespace(entry.updated_at);
@@ -659,7 +698,7 @@ export function AttendanceSummaryScreen({ onBack, canSwitchSource = false }: Att
         const pointsByMemberId = new Map<string, number>();
         for (const entry of entries) {
           const memberId = normalizeWhitespace(entry.member_id);
-          if (!memberId) {
+          if (!memberId || excludedKeys.has(`${memberId}|${entry.event_id}`)) {
             continue;
           }
           const currentPoints = pointsByMemberId.get(memberId) ?? 0;
@@ -675,12 +714,15 @@ export function AttendanceSummaryScreen({ onBack, canSwitchSource = false }: Att
           );
 
           const points = pointsByMemberId.get(member.member_id) ?? 0;
-          const percent = eventsCount > 0 ? (points / eventsCount) * 100 : 0;
+          const excludedCount = excludedCountByMemberId.get(member.member_id) ?? 0;
+          const base = eventsCount - excludedCount;
+          const percent = base > 0 ? (points / base) * 100 : 0;
           const row: MemberSummaryRow = {
             memberId: member.member_id,
             fullName: member.full_name,
             points,
             percent,
+            excludedCount,
           };
 
           const bucket = sectionBuckets.get(sectionLabel) ?? [];
@@ -793,6 +835,9 @@ export function AttendanceSummaryScreen({ onBack, canSwitchSource = false }: Att
                 <Text style={styles.memberPercent}>{formatPercent(member.percent)}</Text>
                 <Text style={styles.memberPoints}>
                   {formatPoints(member.points)} {tr("pkt", "pts")}
+                  {member.excludedCount > 0
+                    ? tr(` · ${member.excludedCount} poza bazą`, ` · ${member.excludedCount} left out`)
+                    : ""}
                 </Text>
               </View>
             </View>

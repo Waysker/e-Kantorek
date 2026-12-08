@@ -282,3 +282,87 @@ export function useAttendanceEntries({
     setEntriesByMemberId,
   };
 }
+
+// "Nie licz do bazy" (migration 047): members this event does not count for.
+// Unlike points, a toggle is saved at once.
+export function useAttendanceExclusions({
+  client,
+  selectedCanonicalEventId,
+  setErrorMessage,
+}: UseAttendanceEntriesParams) {
+  // Keyed by event so a slow answer never shows up under another event.
+  const [loaded, setLoaded] = useState<{ eventId: string; memberIds: Set<string> } | null>(null);
+  const [savingMemberId, setSavingMemberId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let isDisposed = false;
+    setLoaded(null);
+
+    async function loadExclusions(eventId: string) {
+      if (!client) {
+        return;
+      }
+      const { data, error } = await client
+        .from("attendance_exclusions")
+        .select("member_id")
+        .eq("event_id", eventId);
+      if (isDisposed) {
+        return;
+      }
+      if (error) {
+        setErrorMessage(error.message);
+        return;
+      }
+      setLoaded({ eventId, memberIds: new Set((data ?? []).map((row: { member_id: string }) => row.member_id)) });
+    }
+
+    if (selectedCanonicalEventId) {
+      void loadExclusions(selectedCanonicalEventId);
+    }
+
+    return () => {
+      isDisposed = true;
+    };
+  }, [client, selectedCanonicalEventId, setErrorMessage]);
+
+  const isReady = Boolean(loaded && loaded.eventId === selectedCanonicalEventId);
+
+  async function toggleExclusion(memberId: string) {
+    if (!client || !loaded || !isReady || savingMemberId) {
+      return;
+    }
+    const { eventId } = loaded;
+    const excluded = !loaded.memberIds.has(memberId);
+    setSavingMemberId(memberId);
+    setErrorMessage(null);
+    const { error } = await client.rpc("set_attendance_exclusion", {
+      p_event_id: eventId,
+      p_member_id: memberId,
+      p_excluded: excluded,
+    });
+    setSavingMemberId(null);
+    if (error) {
+      setErrorMessage(error.message);
+      return;
+    }
+    setLoaded((current) => {
+      if (!current || current.eventId !== eventId) {
+        return current;
+      }
+      const memberIds = new Set(current.memberIds);
+      if (excluded) {
+        memberIds.add(memberId);
+      } else {
+        memberIds.delete(memberId);
+      }
+      return { eventId, memberIds };
+    });
+  }
+
+  return {
+    excludedMemberIds: isReady && loaded ? loaded.memberIds : new Set<string>(),
+    isExclusionsReady: isReady,
+    isExclusionSaving: savingMemberId !== null,
+    toggleExclusion,
+  };
+}
