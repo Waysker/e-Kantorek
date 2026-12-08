@@ -393,13 +393,6 @@ export function ProfileScreen({
         </View>
       ) : null}
 
-      <Text style={styles.muted}>
-        {tr(
-          "Administrator widzi, kto otworzył powiadomienia, wpisy i wydarzenia.",
-          "The admin sees who opened notifications, posts and events.",
-        )}
-      </Text>
-
       <View style={styles.card}>
         <Text style={styles.kicker}>
           {tr("Wygląd", "Appearance")}
