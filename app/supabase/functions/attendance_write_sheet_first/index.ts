@@ -2719,6 +2719,45 @@ async function handleProcessMode(
   }
 }
 
+// "Nie licz do bazy" needs an event row, also before anyone has points: finds or
+// creates it the same way the first save would, and writes no attendance.
+async function handleResolveEventMode(
+  request: Request,
+  body: Record<string, unknown>,
+  supabaseAdmin: SupabaseAdminClient,
+): Promise<Response> {
+  const accessToken = parseBearerToken(request.headers.get("authorization"));
+  if (!accessToken) {
+    throw new HttpError(401, "unauthorized", "Missing Bearer access token.");
+  }
+
+  const user = await resolveUserFromToken(accessToken);
+  const profile = await loadProfile(supabaseAdmin, user.id);
+  const profileRole = normalizeProfileRole(profile.role);
+  if (profileRole !== "board" && profileRole !== "admin") {
+    throw new HttpError(403, "management_only_write_path", "Only board/admin can use this write path.");
+  }
+
+  const eventIdInput = normalizeWhitespace(body.eventId ?? body.event_id ?? "");
+  const eventDateInput = parseEventDateInput(body.eventDate ?? body.event_date);
+  if (!eventIdInput && !eventDateInput) {
+    throw new HttpError(422, "missing_event_id_or_date", "Provide eventId or eventDate.");
+  }
+
+  const resolvedEvent = await resolveCanonicalEventId(supabaseAdmin, {
+    eventIdInput,
+    eventDateInput,
+    eventTitleInput: normalizeWhitespace(body.eventTitle ?? body.event_title ?? ""),
+    forumEventIdInput: normalizeWhitespace(body.forumEventId ?? body.forum_event_id ?? ""),
+  });
+
+  return jsonResponse({
+    status: "resolved",
+    event_id: resolvedEvent.eventId,
+    event_resolution: resolvedEvent.resolution,
+  });
+}
+
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") {
     return new Response(null, {
@@ -2761,6 +2800,10 @@ Deno.serve(async (request) => {
         }), request);
       }
       return withCors(await handleProcessMode(request, body, supabaseAdmin), request);
+    }
+
+    if (mode === "resolve_event") {
+      return withCors(await handleResolveEventMode(request, body, supabaseAdmin), request);
     }
 
     if (mode === "enqueue_batch") {

@@ -50,7 +50,8 @@ Ustalenie z 2026-12-08 (przypadek: więcej chętnych niż miejsc na graniu). Zar
 może wyłączyć wydarzenie z frekwencji konkretnej osoby: wypada z jej mianownika,
 a punkty wpisane za nie są pomijane. Tabela `attendance_exclusions` (migracja 047),
 zapis tylko przez `set_attendance_exclusion` (`board`/`admin`), historia
-w `change_journal`. Działa w obu źródłach podsumowania, więc procent w widoku
+w `change_journal`. Nie wymaga wcześniej zapisanych punktów: panel prosi
+`attendance_write_sheet_first` (`mode: resolve_event`) o wiersz wydarzenia. Działa w obu źródłach podsumowania, więc procent w widoku
 „Oryginał” może się różnić od liczonego w samym arkuszu. Arkusze i eksport CSV
 tego nie uwzględniają.
 
