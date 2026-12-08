@@ -111,7 +111,7 @@ SQL
        || [ "$(systemctl show -p ActiveState --value ekantorek-facebook-sync.service)" = activating ]; do sleep 10; done
     systemd-run --unit=ekantorek-facebook-history --collect /bin/sh -c "\
       /usr/bin/docker run --rm --name ekantorek-facebook-history \
-        --user 1000:1000 --memory 3g --shm-size 1g --cap-drop ALL --security-opt no-new-privileges \
+        --user 1000:1000 --memory 4g --shm-size 1g --cap-drop ALL --security-opt no-new-privileges \
         --env-file $ENV_FILE -e HOME=/tmp -e FACEBOOK_STATE_FILE=/state/facebook-state.json \
         -v $REPO:/repo -v $STATE_DIR:/state -w /repo/deploy/orbit/facebook-sync \
         mcr.microsoft.com/playwright:v1.65.2-noble node sync.mjs --history; \
