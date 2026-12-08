@@ -108,6 +108,20 @@ Zasady:
 - Gdy FB pokaże logowanie lub checkpoint, bot kończy z kodem 3, a `notify-facebook.sh` wysyła
   ntfy „bot Facebooka wylogowany” (co 24 h). Bot nie obchodzi CAPTCHy ani weryfikacji.
 
+### Historia grupy (migracja 045)
+
+Zwykły przebieg widzi tylko najnowsze wpisy. Całą historię (ok. 1490 wpisów od lutego 2016) kopiuje
+jednorazowo `install.sh history`: przewija grupę do pierwszego wpisu i wysyła to, co pokazuje lista
+(treść, liczba polubień, wyniki ankiet, 1–2 komentarze), bez obrazków w przeglądarce; ok. godziny,
+w tle (`journalctl -u ekantorek-facebook-history -f`), timer w tym czasie stoi i potem wraca.
+Powtórne uruchomienie jest bezpieczne. Komentarze, listy polubień i głosujących starych wpisów
+dociąga potem zwykły przebieg z kolejki (`facebook_backfill_queue`, `FACEBOOK_SYNC_BACKFILL` = 10 na
+przebieg, nowe wpisy najpierw; po 3 nieudanych próbach wpis jest pomijany), więc całość trwa ok.
+3 dni. Ankiety z FB mogą mieć do 100 opcji; aplikacja pokazuje 10 z największą liczbą głosów i
+„Pokaż wszystkie”. Stare wpisy nie wysyłają powiadomień.
+
+    ssh -t orbit 'cd ~/e-Kantorek-sync && git pull --ff-only && sudo bash deploy/orbit/facebook-sync/install.sh history'
+
 Pliki w `deploy/orbit/facebook-sync/`: `sync.mjs` (bot, `--dry-run` wypisuje wpisy bez wysyłania),
 `lib/parse.mjs` (odczyt danych FB, testy `npm test`), `login.mjs` (logowanie konta bota w oknie na
 PC, zapisuje sesję), `capture.mjs` (próbki odpowiedzi FB do poprawiania parsera; mają dane członków:

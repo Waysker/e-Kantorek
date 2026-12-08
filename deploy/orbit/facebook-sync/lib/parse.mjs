@@ -63,7 +63,7 @@ function pollFrom(attachments) {
     return {
       question: firstLine.length > 120 ? `${firstLine.slice(0, 119)}…` : firstLine || "Ankieta",
       multiple: (target.response_method ?? target.responseMethod) === "CHOOSE_MULTIPLE",
-      options: options.slice(0, 10),
+      options: options.slice(0, 100),
     };
   }
   return null;
