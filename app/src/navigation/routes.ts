@@ -1,5 +1,5 @@
 export type PrimaryTab = "home" | "events" | "feed" | "board" | "profile";
-export type BoardSection = "attendance" | "summary" | "roles" | "instruments" | "push";
+export type BoardSection = "attendance" | "summary" | "roles" | "instruments" | "push" | "feedback";
 export type AttendanceFocusStatus = "going" | "not_going";
 
 export type AppRoute =
@@ -20,7 +20,9 @@ export type AppRoute =
   | { name: "feed" }
   | { name: "feedPost"; postId: string }
   | { name: "feedCompose" }
+  | { name: "feedback" }
   | { name: "news" }
+  | { name: "feedbackInbox" }
   | { name: "profile" };
 
 export function routeToTab(route: AppRoute): PrimaryTab {
@@ -28,7 +30,7 @@ export function routeToTab(route: AppRoute): PrimaryTab {
     return "home";
   }
 
-  if (route.name === "profile" || route.name === "orchestraAttendance" || route.name === "news") {
+  if (route.name === "profile" || route.name === "orchestraAttendance" || route.name === "feedback" || route.name === "news") {
     return "profile";
   }
 
@@ -48,6 +50,7 @@ export function routeToTab(route: AppRoute): PrimaryTab {
     route.name === "attendanceSummary" ||
     route.name === "roleManagement" ||
     route.name === "pushOverview" ||
+    route.name === "feedbackInbox" ||
     route.name === "instrumentMapping"
   ) {
     return "board";
@@ -71,6 +74,9 @@ export function routeToBoardSection(route: AppRoute): BoardSection | null {
   }
   if (route.name === "pushOverview") {
     return "push";
+  }
+  if (route.name === "feedbackInbox") {
+    return "feedback";
   }
   return null;
 }

@@ -45,6 +45,8 @@ import { ProfileScreen } from "./src/screens/ProfileScreen";
 import { RegisterScreen } from "./src/screens/RegisterScreen";
 import { InstrumentMappingScreen } from "./src/screens/InstrumentMappingScreen";
 import { PushOverviewScreen } from "./src/screens/PushOverviewScreen";
+import { FeedbackScreen } from "./src/screens/FeedbackScreen";
+import { FeedbackInboxScreen } from "./src/screens/FeedbackInboxScreen";
 import { NewsScreen } from "./src/screens/NewsScreen";
 import { NewsCard } from "./src/ui/NewsCard";
 import { useNews } from "./src/news/newsApi";
@@ -291,6 +293,8 @@ function isValidAppRoute(value: unknown): value is AppRoute {
     candidate.name === "attendanceSummary" ||
     candidate.name === "roleManagement" ||
     candidate.name === "pushOverview" ||
+    candidate.name === "feedbackInbox" ||
+    candidate.name === "feedback" ||
     candidate.name === "news" ||
     candidate.name === "feed" ||
     candidate.name === "feedCompose"
@@ -1137,6 +1141,8 @@ function AppContent() {
   const signedInEmail =
     authState.status === "signed_in" ? authState.session.user.email ?? null : null;
   const activeTab = routeToTab(route);
+  // Where the member was when they filed a report (route name only, no ids).
+  const feedbackContext = routeStack.length > 1 ? routeStack[routeStack.length - 2].name : "home";
   const selectedEvent =
     "eventId" in route ? eventDetailsById[route.eventId] : undefined;
   const canWriteAttendance = canWriteAttendanceByRole(effectiveCurrentUser.role);
@@ -1168,6 +1174,8 @@ function AppContent() {
     ...(canManageInstrumentMapping ? (["instruments"] as const) : []),
     // Who has notifications and who looks: admins only, like roles.
     ...(canManageRoles ? (["push"] as const) : []),
+    // Bug reports and ideas from members: admins only.
+    ...(canManageRoles ? (["feedback"] as const) : []),
   ];
   // The old attendance hub route now opens the first attendance tool directly.
   const activeBoardSection =
@@ -1295,6 +1303,10 @@ function AppContent() {
     }
     if (section === "push") {
       resetToRoute({ name: "pushOverview" });
+      return;
+    }
+    if (section === "feedback") {
+      resetToRoute({ name: "feedbackInbox" });
       return;
     }
     resetToRoute({ name: "instrumentMapping" });
@@ -1505,6 +1517,7 @@ function AppContent() {
             signedInEmail={signedInEmail}
             onSignOut={handleSignOut}
             onOpenOrchestraAttendance={() => pushRoute({ name: "orchestraAttendance" })}
+            onOpenFeedback={() => pushRoute({ name: "feedback" })}
             onOpenNews={() => pushRoute({ name: "news" })}
             forumIdentity={forumIdentity}
             forumIdentityEditor={
@@ -1598,6 +1611,17 @@ function AppContent() {
       case "pushOverview":
         return canManageRoles ? (
           <PushOverviewScreen />
+        ) : (
+          <MissingEventScreen
+            onBack={() => goBack({ name: "events" })}
+            title={tr("Brak uprawnień", "No permission")}
+          />
+        );
+      case "feedback":
+        return <FeedbackScreen context={feedbackContext} />;
+      case "feedbackInbox":
+        return canManageRoles ? (
+          <FeedbackInboxScreen />
         ) : (
           <MissingEventScreen
             onBack={() => goBack({ name: "events" })}

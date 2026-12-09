@@ -22,7 +22,7 @@ export function TextField({ label, error, hint, style, accessibilityLabel, ...in
         {...inputProps}
         accessibilityLabel={accessibilityLabel ?? label}
         placeholderTextColor={inputProps.placeholderTextColor ?? colors.muted}
-        style={[styles.input, error ? styles.inputError : null]}
+        style={[styles.input, inputProps.multiline ? styles.inputMultiline : null, error ? styles.inputError : null]}
       />
       {error ? (
         <Text style={styles.error} accessibilityRole="alert">
@@ -53,6 +53,11 @@ const styles = themedStyles((colors) => ({
     fontSize: 16,
     color: colors.ink,
     backgroundColor: colors.surface,
+  },
+  // Several lines (feedback form): taller, text starts at the top.
+  inputMultiline: {
+    minHeight: 120,
+    paddingVertical: 12,
   },
   inputError: {
     borderColor: colors.dangerInk,

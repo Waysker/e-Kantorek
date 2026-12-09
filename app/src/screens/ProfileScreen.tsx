@@ -112,6 +112,7 @@ export function ProfileScreen({
   signedInEmail,
   onSignOut,
   onOpenOrchestraAttendance,
+  onOpenFeedback,
   onOpenNews,
   forumIdentity,
   forumIdentityEditor,
@@ -133,6 +134,8 @@ export function ProfileScreen({
   onSignOut?: () => Promise<void>;
   /** Opens the attendance summary of the whole orchestra (read-only for members). */
   onOpenOrchestraAttendance?: () => void;
+  /** Ja → Zgłoś błąd lub pomysł. */
+  onOpenFeedback?: () => void;
   /** Ja → Wiadomości (all announcements). */
   onOpenNews?: () => void;
   /** The account's link to a forum person ("Konto na forum"). */
@@ -254,12 +257,24 @@ export function ProfileScreen({
         </View>
       ) : null}
 
-      {onOpenNews ? (
+      {onOpenNews || onOpenFeedback ? (
         <View style={styles.card}>
-          <Pressable onPress={onOpenNews} accessibilityRole="button" style={styles.settingRow}>
-            <Text style={styles.settingLabel}>{tr("Wiadomości", "Messages")}</Text>
-            <Icon name="chevronRight" size={18} color={colors.muted} />
-          </Pressable>
+          {onOpenNews ? (
+            <Pressable onPress={onOpenNews} accessibilityRole="button" style={styles.settingRow}>
+              <Text style={styles.settingLabel}>{tr("Wiadomości", "Messages")}</Text>
+              <Icon name="chevronRight" size={18} color={colors.muted} />
+            </Pressable>
+          ) : null}
+          {onOpenFeedback ? (
+            <Pressable
+              onPress={onOpenFeedback}
+              accessibilityRole="button"
+              style={[styles.settingRow, onOpenNews ? styles.rowDivider : null]}
+            >
+              <Text style={styles.settingLabel}>{tr("Zgłoś błąd lub pomysł", "Report a bug or an idea")}</Text>
+              <Icon name="chevronRight" size={18} color={colors.muted} />
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
 
