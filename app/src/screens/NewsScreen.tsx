@@ -8,6 +8,7 @@ import { themedStyles } from "../theme/theme";
 import { tokens } from "../theme/tokens";
 import { Button } from "../ui/Button";
 import { Card, listRowStyles } from "../ui/Card";
+import { NewsMedia } from "../ui/NewsMedia";
 
 const DATE = new Intl.DateTimeFormat(appLocaleTag, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 
@@ -26,6 +27,7 @@ export function NewsScreen({ onOpen }: { onOpen: (entry: NewsEntry) => void }) {
             <Text style={styles.meta}>{DATE.format(new Date(`${entry.date}T00:00:00Z`))}</Text>
             <Text style={styles.rowTitle}>{entry.title}</Text>
             <Text style={styles.muted}>{entry.body}</Text>
+            {entry.media ? <NewsMedia media={entry.media} /> : null}
             {entry.action ? (
               <View style={styles.actionRow}>
                 <Button label={entry.action.label} variant="secondary" onPress={() => onOpen(entry)} />

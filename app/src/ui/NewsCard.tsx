@@ -7,6 +7,7 @@ import { textStyles } from "../theme/text";
 import { tokens } from "../theme/tokens";
 import { Button } from "./Button";
 import { Card } from "./Card";
+import { NewsMedia } from "./NewsMedia";
 
 type NewsCardProps = {
   entries: NewsEntry[];
@@ -28,6 +29,7 @@ export function NewsCard({ entries, onDismiss, onOpen }: NewsCardProps) {
           <View key={entry.id} style={styles.entry}>
             <Text style={styles.title}>{entry.title}</Text>
             <Text style={styles.body}>{entry.body}</Text>
+            {entry.media ? <NewsMedia media={entry.media} /> : null}
             {entry.action ? (
               <View style={styles.actionRow}>
                 <Button label={entry.action.label} variant="secondary" onPress={() => onOpen(entry)} />
