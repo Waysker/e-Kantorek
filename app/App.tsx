@@ -50,6 +50,8 @@ import { FeedbackInboxScreen } from "./src/screens/FeedbackInboxScreen";
 import { NewsScreen } from "./src/screens/NewsScreen";
 import { NewsCard } from "./src/ui/NewsCard";
 import { useNews } from "./src/news/newsApi";
+import { Coachmark } from "./src/ui/Coachmark";
+import { getTour, type TourId } from "./src/tour/tours";
 import { RoleManagementScreen } from "./src/screens/RoleManagementScreen";
 import { SetlistScreen } from "./src/screens/SetlistScreen";
 import { SquadScreen } from "./src/screens/SquadScreen";
@@ -372,6 +374,8 @@ function AppContent() {
   const statusBarStyle = getActiveColorScheme() === "dark" ? "light" : "dark";
   const [authState, setAuthState] = useState<AuthState>({ status: "checking" });
   const news = useNews(authState.status === "signed_in");
+  // The guided tip that is running ("Pokaż jak"), and the step it is on.
+  const [tour, setTour] = useState<{ id: TourId; index: number } | null>(null);
   const [authErrorMessage, setAuthErrorMessage] = useState<string | null>(null);
   const [authInfoMessage, setAuthInfoMessage] = useState<string | null>(null);
   const [isAuthSubmitting, setIsAuthSubmitting] = useState(false);
@@ -1301,6 +1305,30 @@ function AppContent() {
     }
   }
 
+  function startTour(id: TourId) {
+    // Seen it now; "Pokaż jak" stays in Ja → Wiadomości for another go.
+    news.dismiss();
+    resetToRoute({ name: "home" });
+    setTour({ id, index: 0 });
+  }
+
+  // runAction false: the element was not found, so skip the step as it is.
+  function advanceTour(runAction: boolean) {
+    if (!tour) {
+      return;
+    }
+    const steps = getTour(tour.id);
+    const then = runAction ? steps[tour.index]?.then : undefined;
+    if (then) {
+      if (then.kind === "reset") {
+        resetToRoute(then.route);
+      } else {
+        pushRoute(then.route);
+      }
+    }
+    setTour(tour.index + 1 >= steps.length ? null : { id: tour.id, index: tour.index + 1 });
+  }
+
   function openBoardSection(section: BoardSection) {
     if (section === "attendance") {
       resetToRoute({ name: "attendanceManager" });
@@ -1398,6 +1426,7 @@ function AppContent() {
                 entries={news.unseen}
                 onDismiss={news.dismiss}
                 onOpen={(entry) => entry.action && pushRoute(entry.action.route)}
+                onStartTour={(entry) => entry.tour && startTour(entry.tour)}
               />
             }
             firstName={effectiveCurrentUser.fullName.trim().split(/\s+/)[0] || null}
@@ -1642,7 +1671,12 @@ function AppContent() {
           />
         );
       case "news":
-        return <NewsScreen onOpen={(entry) => entry.action && pushRoute(entry.action.route)} />;
+        return (
+          <NewsScreen
+            onOpen={(entry) => entry.action && pushRoute(entry.action.route)}
+            onStartTour={(entry) => entry.tour && startTour(entry.tour)}
+          />
+        );
       case "instrumentMapping":
         return canManageInstrumentMapping ? (
           <InstrumentMappingScreen onAccountsChanged={() => setAccountsReloadKey((key) => key + 1)} />
@@ -1699,6 +1733,14 @@ function AppContent() {
         ) : null}
         {renderScreen()}
       </AppShell>
+      {tour ? (
+        <Coachmark
+          steps={getTour(tour.id)}
+          index={tour.index}
+          onNext={advanceTour}
+          onSkip={() => setTour(null)}
+        />
+      ) : null}
     </SafeAreaProvider>
   );
 }

@@ -89,6 +89,7 @@ export function FeedbackScreen({ context }: { context: string }) {
 
       <Card>
         <View style={styles.form}>
+          <View nativeID="tour-feedback-field">
           <TextField
             label={tr("Twoje zgłoszenie", "Your report")}
             value={body}
@@ -101,6 +102,7 @@ export function FeedbackScreen({ context }: { context: string }) {
             textAlignVertical="top"
             style={styles.field}
           />
+          </View>
           {error ? <Notice tone="error">{error}</Notice> : null}
           {sent ? <Notice tone="success">{tr("Dziękujemy, zgłoszenie poszło.", "Thank you, the report was sent.")}</Notice> : null}
           <View style={styles.actionRow}>

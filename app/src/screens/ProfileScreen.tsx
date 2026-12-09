@@ -267,6 +267,7 @@ export function ProfileScreen({
           ) : null}
           {onOpenFeedback ? (
             <Pressable
+              nativeID="tour-feedback-row"
               onPress={onOpenFeedback}
               accessibilityRole="button"
               style={[styles.settingRow, onOpenNews ? styles.rowDivider : null]}
