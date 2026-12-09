@@ -22,6 +22,8 @@ type StartScreenProps = {
   notificationsPrompt?: ReactNode;
   /** A Notice shown at the top (e.g. after linking the forum account). */
   topNotice?: ReactNode;
+  /** NewsCard: what is new in the app; renders nothing when there is none. */
+  newsCard?: ReactNode;
   firstName: string | null;
   unreadNotificationsCount: number;
   onOpenEvent: (eventId: string) => void;
@@ -87,6 +89,7 @@ export function StartScreen({
   identityPrompt,
   notificationsPrompt,
   topNotice,
+  newsCard,
   firstName,
   unreadNotificationsCount,
   onOpenEvent,
@@ -261,6 +264,7 @@ export function StartScreen({
             {topNotice}
             {identityPrompt ?? <DeclarationPrompt events={needsResponse} onOpenEvent={onOpenEvent} />}
             {identityPrompt ? null : notificationsPrompt}
+            {newsCard}
             {nextGigCard}
           </View>
           <View style={styles.column}>
@@ -273,6 +277,7 @@ export function StartScreen({
           {topNotice}
           {identityPrompt ?? <DeclarationPrompt events={needsResponse} onOpenEvent={onOpenEvent} />}
           {identityPrompt ? null : notificationsPrompt}
+            {newsCard}
           {nextGigCard}
           {weekStrip}
           {laterList}

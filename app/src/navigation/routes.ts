@@ -20,6 +20,7 @@ export type AppRoute =
   | { name: "feed" }
   | { name: "feedPost"; postId: string }
   | { name: "feedCompose" }
+  | { name: "news" }
   | { name: "profile" };
 
 export function routeToTab(route: AppRoute): PrimaryTab {
@@ -27,7 +28,7 @@ export function routeToTab(route: AppRoute): PrimaryTab {
     return "home";
   }
 
-  if (route.name === "profile" || route.name === "orchestraAttendance") {
+  if (route.name === "profile" || route.name === "orchestraAttendance" || route.name === "news") {
     return "profile";
   }
 
