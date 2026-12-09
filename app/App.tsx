@@ -45,6 +45,9 @@ import { ProfileScreen } from "./src/screens/ProfileScreen";
 import { RegisterScreen } from "./src/screens/RegisterScreen";
 import { InstrumentMappingScreen } from "./src/screens/InstrumentMappingScreen";
 import { PushOverviewScreen } from "./src/screens/PushOverviewScreen";
+import { NewsScreen } from "./src/screens/NewsScreen";
+import { NewsCard } from "./src/ui/NewsCard";
+import { useNews } from "./src/news/newsApi";
 import { RoleManagementScreen } from "./src/screens/RoleManagementScreen";
 import { SetlistScreen } from "./src/screens/SetlistScreen";
 import { SquadScreen } from "./src/screens/SquadScreen";
@@ -288,6 +291,7 @@ function isValidAppRoute(value: unknown): value is AppRoute {
     candidate.name === "attendanceSummary" ||
     candidate.name === "roleManagement" ||
     candidate.name === "pushOverview" ||
+    candidate.name === "news" ||
     candidate.name === "feed" ||
     candidate.name === "feedCompose"
   ) {
@@ -363,6 +367,7 @@ export default function App() {
 function AppContent() {
   const statusBarStyle = getActiveColorScheme() === "dark" ? "light" : "dark";
   const [authState, setAuthState] = useState<AuthState>({ status: "checking" });
+  const news = useNews(authState.status === "signed_in");
   const [authErrorMessage, setAuthErrorMessage] = useState<string | null>(null);
   const [authInfoMessage, setAuthInfoMessage] = useState<string | null>(null);
   const [isAuthSubmitting, setIsAuthSubmitting] = useState(false);
@@ -1363,6 +1368,13 @@ function AppContent() {
               ) : undefined
             }
             topNotice={identityNoticeNode}
+            newsCard={
+              <NewsCard
+                entries={news.unseen}
+                onDismiss={news.dismiss}
+                onOpen={(entry) => entry.action && pushRoute(entry.action.route)}
+              />
+            }
             firstName={effectiveCurrentUser.fullName.trim().split(/\s+/)[0] || null}
             unreadNotificationsCount={unreadNotificationsCount}
             onOpenEvent={(eventId) => pushRoute({ name: "eventDetail", eventId })}
@@ -1493,6 +1505,7 @@ function AppContent() {
             signedInEmail={signedInEmail}
             onSignOut={handleSignOut}
             onOpenOrchestraAttendance={() => pushRoute({ name: "orchestraAttendance" })}
+            onOpenNews={() => pushRoute({ name: "news" })}
             forumIdentity={forumIdentity}
             forumIdentityEditor={
               isChangingForumIdentity
@@ -1591,6 +1604,8 @@ function AppContent() {
             title={tr("Brak uprawnień", "No permission")}
           />
         );
+      case "news":
+        return <NewsScreen onOpen={(entry) => entry.action && pushRoute(entry.action.route)} />;
       case "instrumentMapping":
         return canManageInstrumentMapping ? (
           <InstrumentMappingScreen onAccountsChanged={() => setAccountsReloadKey((key) => key + 1)} />
