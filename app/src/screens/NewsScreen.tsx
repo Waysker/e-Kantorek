@@ -1,4 +1,4 @@
-// Ja → Nowości: every announcement, newest first.
+// Ja → Wiadomości: every announcement, newest first.
 import { ScrollView, Text, View, useWindowDimensions } from "react-native";
 
 import { appLocaleTag, tr } from "../i18n";
@@ -19,7 +19,7 @@ export function NewsScreen({ onOpen }: { onOpen: (entry: NewsEntry) => void }) {
       style={styles.scroll}
       contentContainerStyle={[styles.content, width >= tokens.breakpoints.desktop && styles.contentDesktop]}
     >
-      <Text style={styles.title}>{tr("Nowości", "What is new")}</Text>
+      <Text style={styles.title}>{tr("Wiadomości", "Messages")}</Text>
       <Card variant="list">
         {entries.map((entry, index) => (
           <View key={entry.id} style={[styles.row, index > 0 && listRowStyles.divider]}>

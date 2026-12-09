@@ -1,7 +1,7 @@
 // "Nowości": announcements of new features. Add a new entry at the END with the
 // next number whenever a feature members should notice ships; never renumber.
 // Members see entries above the number they last dismissed (news_seen, migration
-// 048) as a card on Start; the full list is in Ja → Nowości.
+// 048) as a card on Start; the full list is in Ja → Wiadomości.
 import type { AppRoute } from "../navigation/routes";
 import { tr } from "../i18n";
 
@@ -21,10 +21,10 @@ export function getNewsEntries(): NewsEntry[] {
     {
       id: 1,
       date: "2026-12-09",
-      title: tr("Nowości w aplikacji", "What is new"),
+      title: tr("Wiadomości w aplikacji", "Messages in the app"),
       body: tr(
-        "Gdy pojawi się nowa funkcja, napiszemy o niej tutaj, na Start. Starsze nowości znajdziesz w Ja → Nowości.",
-        "When a new feature arrives we will tell you here, on Start. Older news is in Me → What is new.",
+        "Gdy pojawi się nowa funkcja, napiszemy o niej tutaj.",
+        "When a new feature arrives we will tell you about it here.",
       ),
     },
   ];

@@ -133,7 +133,7 @@ export function ProfileScreen({
   onSignOut?: () => Promise<void>;
   /** Opens the attendance summary of the whole orchestra (read-only for members). */
   onOpenOrchestraAttendance?: () => void;
-  /** Ja → Nowości (all announcements). */
+  /** Ja → Wiadomości (all announcements). */
   onOpenNews?: () => void;
   /** The account's link to a forum person ("Konto na forum"). */
   forumIdentity?: ForumIdentity;
@@ -257,7 +257,7 @@ export function ProfileScreen({
       {onOpenNews ? (
         <View style={styles.card}>
           <Pressable onPress={onOpenNews} accessibilityRole="button" style={styles.settingRow}>
-            <Text style={styles.settingLabel}>{tr("Nowości", "What is new")}</Text>
+            <Text style={styles.settingLabel}>{tr("Wiadomości", "Messages")}</Text>
             <Icon name="chevronRight" size={18} color={colors.muted} />
           </Pressable>
         </View>
