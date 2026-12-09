@@ -32,8 +32,8 @@ export function getNewsEntries(): NewsEntry[] {
       date: "2026-12-09",
       title: tr("Zgłoś błąd lub pomysł", "Report a bug or an idea"),
       body: tr(
-        "Coś nie działa albo brakuje Ci jakiejś funkcji? Napisz to w Ja → Zgłoś błąd lub pomysł. Zobaczysz tam też, co z tym zrobiliśmy.",
-        "Something broken, or a feature you miss? Write it in Me → Report a bug or an idea. You will see there what we did about it.",
+        "Coś nie działa albo brakuje Ci jakiejś funkcji? Napisz to w Ja → Zgłoś błąd lub pomysł.",
+        "Something broken, or a feature you miss? Write it in Me → Report a bug or an idea.",
       ),
       action: { label: tr("Zgłoś", "Report"), route: { name: "feedback" } },
     },
