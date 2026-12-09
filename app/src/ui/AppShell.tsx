@@ -113,6 +113,7 @@ export function AppShell({
                 return (
                   <Pressable
                     key={tab}
+                    nativeID={`tour-tab-${tab}`}
                     onPress={() => onNavigate(tab)}
                     accessibilityRole="tab"
                     accessibilityState={{ selected: isActive }}
@@ -165,6 +166,7 @@ export function AppShell({
           return (
             <Pressable
               key={tab}
+              nativeID={`tour-tab-${tab}`}
               onPress={() => onNavigate(tab)}
               accessibilityRole="tab"
               accessibilityState={{ selected: isActive }}

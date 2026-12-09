@@ -4,6 +4,7 @@
 // 048) as a card on Start; the full list is in Ja → Wiadomości.
 import type { AppRoute } from "../navigation/routes";
 import { tr } from "../i18n";
+import type { TourId } from "../tour/tours";
 
 export type NewsEntry = {
   /** Running number; the card shows entries newer than the member's last dismissed one. */
@@ -12,6 +13,8 @@ export type NewsEntry = {
   date: string;
   title: string;
   body: string;
+  /** Optional guided tip ("Pokaż jak"): web only, see src/tour/tours.ts. */
+  tour?: TourId;
   /** Optional button that opens the feature. */
   action?: { label: string; route: AppRoute };
 };
@@ -35,7 +38,7 @@ export function getNewsEntries(): NewsEntry[] {
         "Coś nie działa albo brakuje Ci jakiejś funkcji? Napisz to w Ja → Zgłoś błąd lub pomysł.",
         "Something broken, or a feature you miss? Write it in Me → Report a bug or an idea.",
       ),
-      action: { label: tr("Zgłoś", "Report"), route: { name: "feedback" } },
+      tour: "feedback",
     },
   ];
 }

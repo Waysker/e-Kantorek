@@ -1,4 +1,4 @@
-import { Text, View } from "react-native";
+import { Platform, Text, View } from "react-native";
 
 import { tr } from "../i18n";
 import type { NewsEntry } from "../news/entries";
@@ -12,11 +12,13 @@ type NewsCardProps = {
   entries: NewsEntry[];
   onDismiss: () => void;
   onOpen: (entry: NewsEntry) => void;
+  /** "Pokaż jak": starts the entry's guided tip (web only). */
+  onStartTour?: (entry: NewsEntry) => void;
 };
 
 // What is new in the app, on Start. Neutral card: nothing here waits for a
 // reaction, so no amber. "Rozumiem" hides it until the next announcement.
-export function NewsCard({ entries, onDismiss, onOpen }: NewsCardProps) {
+export function NewsCard({ entries, onDismiss, onOpen, onStartTour }: NewsCardProps) {
   if (entries.length === 0) {
     return null;
   }
@@ -28,6 +30,11 @@ export function NewsCard({ entries, onDismiss, onOpen }: NewsCardProps) {
           <View key={entry.id} style={styles.entry}>
             <Text style={styles.title}>{entry.title}</Text>
             <Text style={styles.body}>{entry.body}</Text>
+            {entry.tour && onStartTour && Platform.OS === "web" ? (
+              <View style={styles.actionRow}>
+                <Button label={tr("Pokaż jak", "Show me")} variant="secondary" onPress={() => onStartTour(entry)} />
+              </View>
+            ) : null}
             {entry.action ? (
               <View style={styles.actionRow}>
                 <Button label={entry.action.label} variant="secondary" onPress={() => onOpen(entry)} />

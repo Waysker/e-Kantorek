@@ -1,5 +1,5 @@
 // Ja → Wiadomości: every announcement, newest first.
-import { ScrollView, Text, View, useWindowDimensions } from "react-native";
+import { Platform, ScrollView, Text, View, useWindowDimensions } from "react-native";
 
 import { appLocaleTag, tr } from "../i18n";
 import { getNewsEntries, type NewsEntry } from "../news/entries";
@@ -11,7 +11,13 @@ import { Card, listRowStyles } from "../ui/Card";
 
 const DATE = new Intl.DateTimeFormat(appLocaleTag, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 
-export function NewsScreen({ onOpen }: { onOpen: (entry: NewsEntry) => void }) {
+export function NewsScreen({
+  onOpen,
+  onStartTour,
+}: {
+  onOpen: (entry: NewsEntry) => void;
+  onStartTour?: (entry: NewsEntry) => void;
+}) {
   const { width } = useWindowDimensions();
   const entries = [...getNewsEntries()].sort((a, b) => b.id - a.id);
   return (
@@ -26,6 +32,11 @@ export function NewsScreen({ onOpen }: { onOpen: (entry: NewsEntry) => void }) {
             <Text style={styles.meta}>{DATE.format(new Date(`${entry.date}T00:00:00Z`))}</Text>
             <Text style={styles.rowTitle}>{entry.title}</Text>
             <Text style={styles.muted}>{entry.body}</Text>
+            {entry.tour && onStartTour && Platform.OS === "web" ? (
+              <View style={styles.actionRow}>
+                <Button label={tr("Pokaż jak", "Show me")} variant="secondary" onPress={() => onStartTour(entry)} />
+              </View>
+            ) : null}
             {entry.action ? (
               <View style={styles.actionRow}>
                 <Button label={entry.action.label} variant="secondary" onPress={() => onOpen(entry)} />
