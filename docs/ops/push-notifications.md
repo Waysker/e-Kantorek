@@ -91,3 +91,19 @@ otworzyli, widzieli na liście).
 
 Gdy po „Włącz” przeglądarka nie da zgody (np. telefon blokuje powiadomienia Chrome),
 aplikacja mówi o tym zamiast po cichu zostawić „Wyłączone”.
+
+## Nowe zgłoszenia dla administratora (migracja 050)
+
+Gdy ktoś wyśle „Zgłoś błąd lub pomysł”, `push_new_events` (ten sam przebieg co wydarzenia i wpisy)
+wysyła „Nowe zgłoszenie: <autor>” z pierwszą linią treści do urządzeń kont z rolą `admin`, które
+mają włączone powiadomienia. Stuknięcie otwiera Zarząd → Zgłoszenia (`?feedback=1` albo wiadomość
+do otwartego okna, `sw.js` i `App.tsx`). Więcej niż 3 naraz → jedno zbiorcze. Autor nie dostaje
+własnego zgłoszenia.
+
+- Zgłoszenia przechodzą przez `claim_feedback_for_push()` (tylko `service_role`): każde najwyżej raz,
+  starsze niż doba tylko oznaczane.
+- Osobnego przełącznika nie ma: administrator wyłącza je, wyłączając powiadomienia na urządzeniu.
+- Wdrożenie: `git pull --ff-only` w `/home/waysker/e-Kantorek-sync`, potem
+  `bash deploy/orbit/push-feedback-setup.sh` (migracja, funkcja, restart `functions`, próba na sucho;
+  kopia poprzedniej funkcji w `supabase-selfhost-test/push_new_events.bak-050`).
+

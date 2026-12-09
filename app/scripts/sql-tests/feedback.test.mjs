@@ -40,6 +40,7 @@ before(async () => {
       ('${ADMIN}', 'Admin Testowy', 'admin');
   `);
   await db.exec(readFileSync(path.join(MIGRATIONS_DIR, "049_feedback.sql"), "utf8"));
+  await db.exec(readFileSync(path.join(MIGRATIONS_DIR, "050_feedback_push.sql"), "utf8"));
 });
 
 after(async () => {
@@ -84,5 +85,27 @@ describe("feedback (049)", () => {
 
   it("members cannot read the table directly", async () => {
     await assert.rejects(as("authenticated", ANNA, "select * from public.feedback_reports"), /permission denied/);
+  });
+});
+
+describe("feedback push (050)", () => {
+  it("claims each fresh report once, and only service_role may", async () => {
+    await assert.rejects(as("authenticated", ADMIN, "select * from public.claim_feedback_for_push()"), /permission denied/);
+    const first = (await as("service_role", null, "select * from public.claim_feedback_for_push()")).rows;
+    assert.ok(first.length >= 1);
+    assert.ok(first.every((row) => row.fresh === true));
+    assert.ok(first.some((row) => row.author_name === "Anna Raczkowska"));
+    const second = (await as("service_role", null, "select * from public.claim_feedback_for_push()")).rows;
+    assert.equal(second.length, 0);
+  });
+
+  it("marks a report older than a day without calling it fresh", async () => {
+    await db.query(
+      "insert into public.feedback_reports (author_id, body, created_at) values ($1, 'Stare zgłoszenie z przerwy', now() - interval '3 days')",
+      [ANNA],
+    );
+    const rows = (await as("service_role", null, "select * from public.claim_feedback_for_push()")).rows;
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].fresh, false);
   });
 });

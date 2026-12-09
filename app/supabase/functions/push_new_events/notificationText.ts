@@ -7,6 +7,8 @@ export type NotificationPayload = {
   /** Opened on tap (sw.js → ?event= / ?post=); neither = Start. */
   eventId?: string;
   postId?: string;
+  /** A new report for admins: tap opens Zarząd → Zgłoszenia (sw.js → ?feedback=1). */
+  feedback?: boolean;
   tag: string;
 };
 
@@ -124,5 +126,46 @@ export function buildPostPayloads(posts: NewPost[]): NotificationPayload[] {
     body: postPreview(post),
     postId: post.id,
     tag: `post-${post.id}`,
+  }));
+}
+
+// ---------------------------------------------------------------- Zgłoszenia
+
+export type NewFeedback = { id: string; authorName: string; body: string };
+
+export function polishFeedbackCount(count: number): string {
+  const lastTwo = count % 100;
+  const last = count % 10;
+  if (count === 1) {
+    return "1 nowe zgłoszenie";
+  }
+  if (last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14)) {
+    return `${count} nowe zgłoszenia`;
+  }
+  return `${count} nowych zgłoszeń`;
+}
+
+// First non-empty line, shortened.
+export function feedbackPreview(body: string): string {
+  const firstLine = body
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line.length > 0);
+  if (!firstLine) {
+    return "";
+  }
+  return firstLine.length > 120 ? `${firstLine.slice(0, 119).trimEnd()}…` : firstLine;
+}
+
+export function buildFeedbackPayloads(reports: NewFeedback[]): NotificationPayload[] {
+  if (reports.length > MAX_SEPARATE_NOTIFICATIONS) {
+    const authors = [...new Set(reports.map((report) => report.authorName).filter(Boolean))].slice(0, 3);
+    return [{ title: polishFeedbackCount(reports.length), body: authors.join(", "), feedback: true, tag: "new-feedback" }];
+  }
+  return reports.map((report) => ({
+    title: `Nowe zgłoszenie: ${report.authorName || "e-Kantorek"}`,
+    body: feedbackPreview(report.body),
+    feedback: true,
+    tag: `feedback-${report.id}`,
   }));
 }
