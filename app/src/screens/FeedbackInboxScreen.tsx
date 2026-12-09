@@ -13,10 +13,9 @@ import { Card, listRowStyles } from "../ui/Card";
 import { Chip } from "../ui/Chip";
 import { EmptyState } from "../ui/EmptyState";
 import { Notice } from "../ui/Notice";
-import { Tag } from "../ui/Tag";
 import { TextField } from "../ui/TextField";
 import { formatRelativeLabel } from "../utils/format";
-import { feedbackKindLabel, feedbackStatusLabel } from "./FeedbackScreen";
+import { feedbackStatusLabel } from "./FeedbackScreen";
 
 type Filter = "open" | "all";
 const STATUSES: FeedbackStatus[] = ["new", "planned", "done", "declined"];
@@ -50,7 +49,6 @@ function Row({ item, onChanged }: { item: InboxFeedback; onChanged: () => void }
         style={styles.row}
       >
         <View style={styles.rowHead}>
-          <Tag label={feedbackKindLabel(item.kind)} />
           <Text style={styles.meta}>
             {`${feedbackStatusLabel(item.status)} · ${item.author} · ${formatRelativeLabel(item.createdAt)}`}
           </Text>

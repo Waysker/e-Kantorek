@@ -3,23 +3,17 @@
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, ScrollView, Text, View, useWindowDimensions } from "react-native";
 
-import { loadMyFeedback, submitFeedback, type FeedbackKind, type FeedbackStatus, type MyFeedback } from "../feedback/feedbackApi";
+import { loadMyFeedback, submitFeedback, type FeedbackStatus, type MyFeedback } from "../feedback/feedbackApi";
 import { tr } from "../i18n";
 import { textStyles } from "../theme/text";
 import { colors, themedStyles } from "../theme/theme";
 import { tokens } from "../theme/tokens";
 import { Button } from "../ui/Button";
 import { Card, listRowStyles } from "../ui/Card";
-import { Chip } from "../ui/Chip";
 import { EmptyState } from "../ui/EmptyState";
 import { Notice } from "../ui/Notice";
-import { Tag } from "../ui/Tag";
 import { TextField } from "../ui/TextField";
 import { formatRelativeLabel } from "../utils/format";
-
-export function feedbackKindLabel(kind: FeedbackKind) {
-  return kind === "bug" ? tr("Błąd", "Bug") : tr("Pomysł", "Idea");
-}
 
 export function feedbackStatusLabel(status: FeedbackStatus) {
   if (status === "planned") {
@@ -39,7 +33,6 @@ const MAX_LENGTH = 2000;
 
 export function FeedbackScreen({ context }: { context: string }) {
   const { width } = useWindowDimensions();
-  const [kind, setKind] = useState<FeedbackKind>("bug");
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
@@ -70,7 +63,7 @@ export function FeedbackScreen({ context }: { context: string }) {
     setError(null);
     setSent(false);
     try {
-      await submitFeedback(kind, trimmed, context);
+      await submitFeedback(trimmed, context);
       setBody("");
       setSent(true);
       reload();
@@ -93,21 +86,11 @@ export function FeedbackScreen({ context }: { context: string }) {
       keyboardShouldPersistTaps="handled"
     >
       <Text style={styles.title}>{tr("Zgłoś błąd lub pomysł", "Report a bug or an idea")}</Text>
-      <Text style={styles.muted}>
-        {tr(
-          "Zgłoszenia czyta administrator aplikacji. Nie musisz pisać pięknie, wystarczy, że opiszesz, co się stało albo czego brakuje.",
-          "The app administrator reads every report. Just describe what happened or what is missing.",
-        )}
-      </Text>
 
       <Card>
         <View style={styles.form}>
-          <View style={styles.chips} accessibilityRole="radiogroup">
-            <Chip role="radio" label={tr("Błąd", "Bug")} selected={kind === "bug"} onPress={() => setKind("bug")} />
-            <Chip role="radio" label={tr("Pomysł", "Idea")} selected={kind === "idea"} onPress={() => setKind("idea")} />
-          </View>
           <TextField
-            label={kind === "bug" ? tr("Co nie działa?", "What is not working?") : tr("Co by się przydało?", "What would help?")}
+            label={tr("Twoje zgłoszenie", "Your report")}
             value={body}
             onChangeText={(text) => {
               setBody(text.slice(0, MAX_LENGTH));
@@ -116,11 +99,6 @@ export function FeedbackScreen({ context }: { context: string }) {
             multiline
             numberOfLines={5}
             textAlignVertical="top"
-            hint={
-              kind === "bug"
-                ? tr("Gdzie to było i co kliknąłeś? Ta strona zapisze się razem ze zgłoszeniem.", "Where was it and what did you tap? This page is saved with the report.")
-                : undefined
-            }
             style={styles.field}
           />
           {error ? <Notice tone="error">{error}</Notice> : null}
@@ -142,7 +120,6 @@ export function FeedbackScreen({ context }: { context: string }) {
           {mine.map((item, index) => (
             <View key={item.id} style={[styles.row, index > 0 && listRowStyles.divider]}>
               <View style={styles.rowHead}>
-                <Tag label={feedbackKindLabel(item.kind)} />
                 <Text style={styles.meta}>
                   {`${feedbackStatusLabel(item.status)} · ${formatRelativeLabel(item.createdAt)}`}
                 </Text>
@@ -169,9 +146,7 @@ const styles = themedStyles((colors) => ({
   },
   title: textStyles.pageTitle,
   sectionTitle: textStyles.sectionTitle,
-  muted: textStyles.muted,
   form: { gap: tokens.spacing.md },
-  chips: { flexDirection: "row", gap: tokens.spacing.sm },
   field: { alignSelf: "stretch" },
   actionRow: { flexDirection: "row" },
   row: { padding: tokens.spacing.md, gap: tokens.spacing.xs },

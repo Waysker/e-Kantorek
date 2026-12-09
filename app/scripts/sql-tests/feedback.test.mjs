@@ -48,24 +48,22 @@ after(async () => {
 
 describe("feedback (049)", () => {
   it("a member files a report and sees only their own", async () => {
-    await rpc(ANNA, "select public.submit_feedback('bug', 'Nie działa przycisk Zapisz', 'profile', 'Mozilla Android')");
-    await rpc(ADMIN, "select public.submit_feedback('idea', 'Dodajcie ciemny motyw')");
+    await rpc(ANNA, "select public.submit_feedback('Nie działa przycisk Zapisz', 'profile', 'Mozilla Android')");
+    await rpc(ADMIN, "select public.submit_feedback('Dodajcie ciemny motyw')");
     const mine = (await rpc(ANNA, "select public.my_feedback() as r")).r;
     assert.equal(mine.length, 1);
-    assert.equal(mine[0].kind, "bug");
     assert.equal(mine[0].status, "new");
   });
 
-  it("rejects too short text and unknown kinds", async () => {
-    await assert.rejects(rpc(ANNA, "select public.submit_feedback('bug', 'abc')"), /body_too_short/);
-    await assert.rejects(rpc(ANNA, "select public.submit_feedback('spam', 'dłuższy tekst')"), /invalid_kind/);
+  it("rejects too short text", async () => {
+    await assert.rejects(rpc(ANNA, "select public.submit_feedback('abc')"), /body_too_short/);
   });
 
   it("limits to 10 reports an hour", async () => {
     for (let i = 0; i < 9; i += 1) {
-      await rpc(ANNA, "select public.submit_feedback('idea', $1)", [`Pomysł numer ${i}`]);
+      await rpc(ANNA, "select public.submit_feedback($1)", [`Pomysł numer ${i}`]);
     }
-    await assert.rejects(rpc(ANNA, "select public.submit_feedback('idea', 'Jedenasty pomysł')"), /too_many/);
+    await assert.rejects(rpc(ANNA, "select public.submit_feedback('Jedenasty pomysł')"), /too_many/);
   });
 
   it("only admins read all reports and set status", async () => {
@@ -76,7 +74,7 @@ describe("feedback (049)", () => {
     assert.ok(all.some((r) => r.author === "Anna Raczkowska" && r.context === "profile"));
 
     await assert.rejects(rpc(ANNA, "select public.admin_set_feedback($1, 'done')", [all[0].id]), /admin_only/);
-    const bug = all.find((r) => r.kind === "bug");
+    const bug = all.find((r) => r.author === "Anna Raczkowska");
     await rpc(ADMIN, "select public.admin_set_feedback($1, 'done', 'Poprawione we wtorek')", [bug.id]);
     const mine = (await rpc(ANNA, "select public.my_feedback() as r")).r;
     const updated = mine.find((r) => r.id === bug.id);

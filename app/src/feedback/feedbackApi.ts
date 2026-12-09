@@ -3,12 +3,10 @@ import { Platform } from "react-native";
 
 import { supabaseAuthClient } from "../auth/supabaseAuthClient";
 
-export type FeedbackKind = "bug" | "idea";
 export type FeedbackStatus = "new" | "planned" | "done" | "declined";
 
 export type MyFeedback = {
   id: string;
-  kind: FeedbackKind;
   body: string;
   status: FeedbackStatus;
   note: string | null;
@@ -28,11 +26,10 @@ function client() {
   return supabaseAuthClient;
 }
 
-export async function submitFeedback(kind: FeedbackKind, body: string, context: string): Promise<void> {
+export async function submitFeedback(body: string, context: string): Promise<void> {
   const userAgent =
     Platform.OS === "web" && typeof navigator !== "undefined" ? navigator.userAgent : Platform.OS;
   const { error } = await client().rpc("submit_feedback", {
-    p_kind: kind,
     p_body: body,
     p_context: context,
     p_user_agent: userAgent,

@@ -1,15 +1,14 @@
 -- Ja → "Zgłoś błąd lub pomysł" (Zarząd → Zgłoszenia for admins).
 --
--- - feedback_reports: a member's bug report or idea. The member sees their own
+-- - feedback_reports: a member's report (a bug or an idea, one free text). The member sees their own
 --   reports and the status the admin gave them; admins see all of them and set
 --   status and an answer.
 
 create table if not exists public.feedback_reports (
   id uuid primary key default gen_random_uuid(),
   author_id uuid not null references public.profiles (id) on delete cascade,
-  kind text not null check (kind in ('bug', 'idea')),
   body text not null check (char_length(trim(body)) between 5 and 2000),
-  -- Where in the app the member was (route name), and the device, for bugs.
+  -- Where in the app the member was (route name), and the device.
   context text check (char_length(context) <= 200),
   user_agent text check (char_length(user_agent) <= 300),
   status text not null default 'new' check (status in ('new', 'planned', 'done', 'declined')),
@@ -26,7 +25,7 @@ alter table public.feedback_reports enable row level security;
 revoke all on public.feedback_reports from public, anon, authenticated;
 grant select, insert, update, delete on public.feedback_reports to service_role;
 
-create or replace function public.submit_feedback(p_kind text, p_body text, p_context text default null, p_user_agent text default null)
+create or replace function public.submit_feedback(p_body text, p_context text default null, p_user_agent text default null)
 returns uuid
 language plpgsql
 volatile
@@ -40,9 +39,6 @@ begin
   if v_profile is null or not exists (select 1 from public.profiles where id = v_profile) then
     raise exception 'not_signed_in' using errcode = '42501';
   end if;
-  if p_kind not in ('bug', 'idea') then
-    raise exception 'invalid_kind' using errcode = '22023';
-  end if;
   if char_length(trim(coalesce(p_body, ''))) < 5 then
     raise exception 'body_too_short' using errcode = '22023';
   end if;
@@ -51,8 +47,8 @@ begin
     raise exception 'too_many' using errcode = '54000';
   end if;
 
-  insert into public.feedback_reports (author_id, kind, body, context, user_agent)
-  values (v_profile, p_kind, left(trim(p_body), 2000), left(p_context, 200), left(p_user_agent, 300))
+  insert into public.feedback_reports (author_id, body, context, user_agent)
+  values (v_profile, left(trim(p_body), 2000), left(p_context, 200), left(p_user_agent, 300))
   returning id into v_id;
   return v_id;
 end;
@@ -68,7 +64,6 @@ set search_path = public
 as $$
   select coalesce(jsonb_agg(jsonb_build_object(
     'id', f.id,
-    'kind', f.kind,
     'body', f.body,
     'status', f.status,
     'note', f.admin_note,
@@ -94,8 +89,7 @@ begin
   return (
     select coalesce(jsonb_agg(jsonb_build_object(
       'id', f.id,
-      'kind', f.kind,
-      'body', f.body,
+        'body', f.body,
       'status', f.status,
       'note', f.admin_note,
       'context', f.context,
@@ -132,11 +126,11 @@ begin
 end;
 $$;
 
-revoke all on function public.submit_feedback(text, text, text, text) from public, anon;
+revoke all on function public.submit_feedback(text, text, text) from public, anon;
 revoke all on function public.my_feedback() from public, anon;
 revoke all on function public.admin_feedback_list() from public, anon;
 revoke all on function public.admin_set_feedback(uuid, text, text) from public, anon;
-grant execute on function public.submit_feedback(text, text, text, text) to authenticated;
+grant execute on function public.submit_feedback(text, text, text) to authenticated;
 grant execute on function public.my_feedback() to authenticated;
 grant execute on function public.admin_feedback_list() to authenticated;
 grant execute on function public.admin_set_feedback(uuid, text, text) to authenticated;
