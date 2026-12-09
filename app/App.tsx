@@ -510,15 +510,20 @@ function AppContent() {
     const url = new URL(window.location.href);
     const fromUrl = url.searchParams.get("event");
     const postFromUrl = url.searchParams.get("post");
-    if (fromUrl !== null || postFromUrl !== null) {
+    const feedbackFromUrl = url.searchParams.get("feedback");
+    if (fromUrl !== null || postFromUrl !== null || feedbackFromUrl !== null) {
       url.searchParams.delete("event");
       url.searchParams.delete("post");
+      url.searchParams.delete("feedback");
       window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
       if (isEventId(fromUrl)) {
         pendingEventIdRef.current = fromUrl;
         setPendingEventTick((tick) => tick + 1);
       } else if (isPostId(postFromUrl)) {
         pendingEventIdRef.current = `post:${postFromUrl}`;
+        setPendingEventTick((tick) => tick + 1);
+      } else if (feedbackFromUrl === "1") {
+        pendingEventIdRef.current = "feedback";
         setPendingEventTick((tick) => tick + 1);
       }
     }
@@ -532,6 +537,9 @@ function AppContent() {
         setPendingEventTick((tick) => tick + 1);
       } else if (data?.type === "open-post" && isPostId(postId)) {
         pendingEventIdRef.current = `post:${postId}`;
+        setPendingEventTick((tick) => tick + 1);
+      } else if (data?.type === "open-feedback") {
+        pendingEventIdRef.current = "feedback";
         setPendingEventTick((tick) => tick + 1);
       }
     };
@@ -554,7 +562,12 @@ function AppContent() {
     }
     const target = pendingEventIdRef.current;
     pendingEventIdRef.current = null;
-    // Only a tapped notification gets here (sw.js: ?post= / ?event= or a message).
+    // Only a tapped notification gets here (sw.js: ?post= / ?event= / ?feedback= or a message).
+    if (target === "feedback") {
+      // Admins only; anyone else lands on the "no permission" screen.
+      resetToRoute({ name: "feedbackInbox" });
+      return;
+    }
     if (target.startsWith("post:")) {
       recordActivity("post", [target.slice("post:".length)], "push");
     } else {

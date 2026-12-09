@@ -15,6 +15,7 @@ import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supa
 
 import {
   buildPayloads,
+  buildFeedbackPayloads,
   buildPostPayloads,
   stripTitleDatePrefix,
   type NewPost,
@@ -385,6 +386,79 @@ async function runNewPosts(client: SupabaseAdminClient, dryRun: boolean) {
   };
 }
 
+// New reports (migration 050): each claimed once, announced to admins who have
+// push on. A report older than a day is only marked; the author's own devices
+// are skipped.
+async function runNewFeedback(client: SupabaseAdminClient, dryRun: boolean) {
+  if (dryRun) {
+    const { count, error } = await client
+      .from("feedback_reports")
+      .select("id", { count: "exact", head: true })
+      .is("notified_at", null);
+    return error ? { skipped: "feedback_not_installed" } : { pending_reports: count ?? 0 };
+  }
+  const { data, error } = await client.rpc("claim_feedback_for_push");
+  if (error) {
+    if (/claim_feedback_for_push|does not exist|schema cache/i.test(error.message)) {
+      return { skipped: "feedback_not_installed" };
+    }
+    throw new HttpError(500, "feedback_claim_failed", error.message);
+  }
+  const rows = (data ?? []) as Array<{
+    id: string;
+    author_id: string | null;
+    author_name: string;
+    body: string;
+    fresh: boolean;
+  }>;
+  const fresh = rows.filter((row) => row.fresh);
+  if (fresh.length === 0) {
+    return { new_reports: rows.length, announced: 0 };
+  }
+
+  const { data: admins, error: adminsError } = await client.from("profiles").select("id").eq("role", "admin");
+  if (adminsError) {
+    throw new HttpError(500, "admins_read_failed", adminsError.message);
+  }
+  const adminIds = new Set((admins ?? []).map((row: { id: string }) => row.id));
+  const subscriptions = (await loadSubscriptions(client)).filter((row) => adminIds.has(row.profile_id));
+  const reports = fresh.map((row) => ({
+    id: row.id,
+    authorId: row.author_id,
+    authorName: text(row.author_name),
+    body: String(row.body ?? ""),
+  }));
+
+  // Group devices by the set of reports they should hear about (never their own).
+  const groups = new Map<string, SubscriptionRow[]>();
+  for (const subscription of subscriptions) {
+    const key = reports
+      .filter((report) => report.authorId !== subscription.profile_id)
+      .map((report) => report.id)
+      .join(",");
+    if (key) {
+      groups.set(key, [...(groups.get(key) ?? []), subscription]);
+    }
+  }
+  const totals = { delivered: 0, failed: 0, removed_subscriptions: 0 };
+  const errors: Array<{ status: number; body: string }> = [];
+  for (const [key, group] of groups) {
+    const ids = new Set(key.split(","));
+    const result = await deliver(client, group, buildFeedbackPayloads(reports.filter((report) => ids.has(report.id))));
+    totals.delivered += result.delivered;
+    totals.failed += result.failed;
+    totals.removed_subscriptions += result.removed_subscriptions;
+    errors.push(...result.errors);
+  }
+  return {
+    new_reports: rows.length,
+    announced: fresh.length,
+    subscriptions: subscriptions.length,
+    ...totals,
+    errors: errors.slice(0, 5),
+  };
+}
+
 async function runTest(client: SupabaseAdminClient, profileId: string) {
   const subscriptions = await loadSubscriptions(client, { profileId });
   if (subscriptions.length === 0) {
@@ -424,7 +498,8 @@ Deno.serve(async (request) => {
     const dryRun = body.dryRun === true;
     const events = await runNewEvents(client, dryRun);
     const posts = await runNewPosts(client, dryRun);
-    return jsonResponse({ ...events, posts });
+    const feedback = await runNewFeedback(client, dryRun);
+    return jsonResponse({ ...events, posts, feedback });
   } catch (error) {
     if (error instanceof HttpError) {
       return jsonResponse({ status: "error", code: error.code, message: error.message }, error.status);

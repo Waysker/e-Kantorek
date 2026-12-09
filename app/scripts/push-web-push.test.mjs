@@ -14,6 +14,7 @@ import {
   vapidAuthorization,
 } from "../supabase/functions/push_new_events/webPush.ts";
 import {
+  buildFeedbackPayloads,
   buildPayloads,
   buildPostPayloads,
   eventMetaLine,
@@ -184,5 +185,29 @@ describe("Kantorek post notifications", () => {
   it("summarises many posts", () => {
     const payloads = buildPostPayloads([1, 2, 3, 4].map((n) => post(`p${n}`, `Wpis ${n}`)));
     assert.deepEqual(payloads, [{ title: "4 nowe wpisy w Kantorku", body: "Ania Raczkowska", tag: "new-posts" }]);
+  });
+});
+
+describe("report notifications for admins", () => {
+  const report = (id, body, authorName = "Anna Raczkowska") => ({ id, authorName, body });
+
+  it("names the author and previews the first line, tap opens the reports", () => {
+    assert.deepEqual(buildFeedbackPayloads([report("r1", "\nNie działa przycisk Zapisz\nw Ja")]), [
+      {
+        title: "Nowe zgłoszenie: Anna Raczkowska",
+        body: "Nie działa przycisk Zapisz",
+        feedback: true,
+        tag: "feedback-r1",
+      },
+    ]);
+  });
+
+  it("sums up a burst in one notification", () => {
+    const payloads = buildFeedbackPayloads(
+      ["a", "b", "c", "d", "e"].map((id, i) => report(id, "tekst", `Osoba ${i}`)),
+    );
+    assert.equal(payloads.length, 1);
+    assert.equal(payloads[0].title, "5 nowych zgłoszeń");
+    assert.equal(payloads[0].body, "Osoba 0, Osoba 1, Osoba 2");
   });
 });
