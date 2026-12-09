@@ -2,6 +2,7 @@
 import { Platform, ScrollView, Text, View, useWindowDimensions } from "react-native";
 
 import { appLocaleTag, tr } from "../i18n";
+import type { NewsRole } from "../news/audience";
 import { getNewsEntries, type NewsEntry } from "../news/entries";
 import { textStyles } from "../theme/text";
 import { themedStyles } from "../theme/theme";
@@ -12,14 +13,16 @@ import { Card, listRowStyles } from "../ui/Card";
 const DATE = new Intl.DateTimeFormat(appLocaleTag, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 
 export function NewsScreen({
+  role,
   onOpen,
   onStartTour,
 }: {
+  role: NewsRole;
   onOpen: (entry: NewsEntry) => void;
   onStartTour?: (entry: NewsEntry) => void;
 }) {
   const { width } = useWindowDimensions();
-  const entries = [...getNewsEntries()].sort((a, b) => b.id - a.id);
+  const entries = [...getNewsEntries(role)].sort((a, b) => b.id - a.id);
   return (
     <ScrollView
       style={styles.scroll}

@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { supabaseAuthClient } from "../auth/supabaseAuthClient";
+import type { NewsRole } from "./audience";
 import { getNewsEntries, LATEST_NEWS_ID, type NewsEntry } from "./entries";
 
 /** Newest dismissed number; null = this account has no record yet. */
@@ -27,7 +28,7 @@ async function saveSeenId(id: number): Promise<void> {
 }
 
 /** Unseen announcements for the signed-in member, and a way to dismiss them. */
-export function useNews(enabled: boolean): { unseen: NewsEntry[]; dismiss: () => void } {
+export function useNews(enabled: boolean): { unseenFor: (role: NewsRole) => NewsEntry[]; dismiss: () => void } {
   const [seenId, setSeenId] = useState<number | null | undefined>(undefined);
 
   useEffect(() => {
@@ -61,7 +62,8 @@ export function useNews(enabled: boolean): { unseen: NewsEntry[]; dismiss: () =>
     void saveSeenId(LATEST_NEWS_ID).catch(() => undefined);
   }, []);
 
-  const unseen =
-    enabled && typeof seenId === "number" ? getNewsEntries().filter((entry) => entry.id > seenId) : [];
-  return { unseen, dismiss };
+  // The role is known only once the profile is loaded, so the caller asks per role.
+  const unseenFor = (role: NewsRole): NewsEntry[] =>
+    enabled && typeof seenId === "number" ? getNewsEntries(role).filter((entry) => entry.id > seenId) : [];
+  return { unseenFor, dismiss };
 }
