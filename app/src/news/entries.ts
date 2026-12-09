@@ -27,7 +27,17 @@ export function getNewsEntries(): NewsEntry[] {
         "When a new feature arrives we will tell you about it here.",
       ),
     },
+    {
+      id: 2,
+      date: "2026-12-09",
+      title: tr("Zgłoś błąd lub pomysł", "Report a bug or an idea"),
+      body: tr(
+        "Coś nie działa albo brakuje Ci jakiejś funkcji? Napisz to w Ja → Zgłoś błąd lub pomysł. Zobaczysz tam też, co z tym zrobiliśmy.",
+        "Something broken, or a feature you miss? Write it in Me → Report a bug or an idea. You will see there what we did about it.",
+      ),
+      action: { label: tr("Zgłoś", "Report"), route: { name: "feedback" } },
+    },
   ];
 }
 
-export const LATEST_NEWS_ID = 1;
+export const LATEST_NEWS_ID = 2;

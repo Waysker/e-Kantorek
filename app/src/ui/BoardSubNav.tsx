@@ -28,6 +28,9 @@ function getSectionLabel(section: BoardSection) {
   if (section === "push") {
     return tr("Powiadomienia", "Notifications");
   }
+  if (section === "feedback") {
+    return tr("Zgłoszenia", "Reports");
+  }
   return tr("Osoby z forum", "Forum people");
 }
 
