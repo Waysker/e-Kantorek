@@ -1423,7 +1423,7 @@ function AppContent() {
             topNotice={identityNoticeNode}
             newsCard={
               <NewsCard
-                entries={news.unseen}
+                entries={news.unseenFor(effectiveCurrentUser.role)}
                 onDismiss={news.dismiss}
                 onOpen={(entry) => entry.action && pushRoute(entry.action.route)}
                 onStartTour={(entry) => entry.tour && startTour(entry.tour)}
@@ -1673,6 +1673,7 @@ function AppContent() {
       case "news":
         return (
           <NewsScreen
+            role={effectiveCurrentUser.role}
             onOpen={(entry) => entry.action && pushRoute(entry.action.route)}
             onStartTour={(entry) => entry.tour && startTour(entry.tour)}
           />

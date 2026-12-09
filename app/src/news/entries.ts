@@ -5,6 +5,7 @@
 import type { AppRoute } from "../navigation/routes";
 import { tr } from "../i18n";
 import type { TourId } from "../tour/tours";
+import { isNewsVisibleTo, type NewsRole } from "./audience";
 
 export type NewsEntry = {
   /** Running number; the card shows entries newer than the member's last dismissed one. */
@@ -13,13 +14,20 @@ export type NewsEntry = {
   date: string;
   title: string;
   body: string;
+  /** Who it is for; leave out for everyone. A board-only feature is not announced to members. */
+  roles?: NewsRole[];
   /** Optional guided tip ("Pokaż jak"): web only, see src/tour/tours.ts. */
   tour?: TourId;
   /** Optional button that opens the feature. */
   action?: { label: string; route: AppRoute };
 };
 
-export function getNewsEntries(): NewsEntry[] {
+/** The entries this member should see (their role is in `roles`, or the entry has none). */
+export function getNewsEntries(role: NewsRole): NewsEntry[] {
+  return allNewsEntries().filter((entry) => isNewsVisibleTo(entry.roles, role));
+}
+
+function allNewsEntries(): NewsEntry[] {
   return [
     {
       id: 1,
