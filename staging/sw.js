@@ -49,7 +49,7 @@ self.addEventListener("push", (event) => {
       tag: data.tag || undefined,
       icon: "./icons/icon-192.png",
       lang: "pl",
-      data: { eventId: data.eventId || null, postId: data.postId || null },
+      data: { eventId: data.eventId || null, postId: data.postId || null, feedback: data.feedback === true },
     }),
   );
 });
@@ -61,11 +61,14 @@ self.addEventListener("notificationclick", (event) => {
   const data = event.notification.data || {};
   const eventId = data.eventId || null;
   const postId = data.postId || null;
+  const feedback = data.feedback === true;
   const target = new URL(self.registration.scope);
   if (eventId) {
     target.searchParams.set("event", eventId);
   } else if (postId) {
     target.searchParams.set("post", postId);
+  } else if (feedback) {
+    target.searchParams.set("feedback", "1");
   }
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
@@ -75,6 +78,8 @@ self.addEventListener("notificationclick", (event) => {
           open.postMessage({ type: "open-event", eventId });
         } else if (postId) {
           open.postMessage({ type: "open-post", postId });
+        } else if (feedback) {
+          open.postMessage({ type: "open-feedback" });
         }
         return open.focus();
       }
