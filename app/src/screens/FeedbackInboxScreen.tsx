@@ -85,7 +85,7 @@ function Row({ item, onChanged }: { item: InboxFeedback; onChanged: () => void }
   );
 }
 
-export function FeedbackInboxScreen() {
+export function FeedbackInboxScreen({ onWaitingChange }: { onWaitingChange?: (waiting: number) => void }) {
   const { width } = useWindowDimensions();
   const [items, setItems] = useState<InboxFeedback[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -96,10 +96,11 @@ export function FeedbackInboxScreen() {
       (rows) => {
         setItems(rows);
         setFailed(false);
+        onWaitingChange?.(rows.filter((item) => item.status === "new").length);
       },
       () => setFailed(true),
     );
-  }, []);
+  }, [onWaitingChange]);
 
   useEffect(reload, [reload]);
 

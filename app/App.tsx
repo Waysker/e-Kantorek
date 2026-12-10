@@ -48,6 +48,7 @@ import { PushOverviewScreen } from "./src/screens/PushOverviewScreen";
 import { FeedbackScreen } from "./src/screens/FeedbackScreen";
 import { FeedbackInboxScreen } from "./src/screens/FeedbackInboxScreen";
 import { NewsScreen } from "./src/screens/NewsScreen";
+import { loadFeedbackInbox } from "./src/feedback/feedbackApi";
 import { NewsCard } from "./src/ui/NewsCard";
 import { useNews } from "./src/news/newsApi";
 import { Coachmark } from "./src/ui/Coachmark";
@@ -395,6 +396,8 @@ function AppContent() {
   const [isChangingForumIdentity, setIsChangingForumIdentity] = useState(false);
   const [accountsToConfirmCount, setAccountsToConfirmCount] = useState(0);
   const [accountsReloadKey, setAccountsReloadKey] = useState(0);
+  // Admins: reports still marked "Czeka" (badge on Zarząd and Zgłoszenia).
+  const [newReportsCount, setNewReportsCount] = useState(0);
   const route = routeStack[routeStack.length - 1] ?? ROOT_ROUTE;
   const browserHistoryRestoreRef = useRef(false);
   const isWeb = Platform.OS === "web";
@@ -905,6 +908,25 @@ function AppContent() {
     };
   }, [loadedRole, accountsReloadKey, dataReloadKey]);
 
+  useEffect(() => {
+    if (!loadedRole || !canManageRolesByRole(normalizePrimaryRole(loadedRole))) {
+      setNewReportsCount(0);
+      return;
+    }
+    let cancelled = false;
+    loadFeedbackInbox().then(
+      (rows) => {
+        if (!cancelled) {
+          setNewReportsCount(rows.filter((row) => row.status === "new").length);
+        }
+      },
+      (error) => console.warn("[feedback] count", error),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [loadedRole, dataReloadKey, route.name]);
+
   async function handleSignIn(email: string, password: string) {
     if (!supabaseAuthClient) {
       setAuthErrorMessage(
@@ -1184,6 +1206,14 @@ function AppContent() {
       : accountsToConfirmCount > 0
         ? tr(`${accountsToConfirmCount} do potwierdzenia`, `${accountsToConfirmCount} to confirm`)
         : tr(`${unmappedMembers.length} do przypisania`, `${unmappedMembers.length} to assign`);
+  const boardBadgeCount =
+    (canManageInstrumentMapping ? forumPeopleWaitingCount : 0) + (canManageRoles ? newReportsCount : 0);
+  const newReportsBadgeLabel =
+    newReportsCount % 10 >= 2 && newReportsCount % 10 <= 4 && (newReportsCount % 100 < 12 || newReportsCount % 100 > 14)
+      ? tr(`${newReportsCount} nowe`, `${newReportsCount} new`)
+      : newReportsCount === 1
+        ? tr("1 nowe", "1 new")
+        : tr(`${newReportsCount} nowych`, `${newReportsCount} new`);
   const boardSections: BoardSection[] = [
     ...(canWriteAttendance ? (["attendance"] as const) : []),
     ...(canViewAttendanceSummary ? (["summary"] as const) : []),
@@ -1663,7 +1693,7 @@ function AppContent() {
         return <FeedbackScreen context={feedbackContext} />;
       case "feedbackInbox":
         return canManageRoles ? (
-          <FeedbackInboxScreen />
+          <FeedbackInboxScreen onWaitingChange={setNewReportsCount} />
         ) : (
           <MissingEventScreen
             onBack={() => goBack({ name: "events" })}
@@ -1699,9 +1729,7 @@ function AppContent() {
         activeTab={activeTab}
         tabBadges={{
           ...(unreadNotificationsCount > 0 ? { profile: unreadNotificationsCount } : {}),
-          ...(canManageInstrumentMapping && forumPeopleWaitingCount > 0
-            ? { board: forumPeopleWaitingCount }
-            : {}),
+          ...(boardBadgeCount > 0 ? { board: boardBadgeCount } : {}),
         }}
         hideNavigation={route.name === "setlist"}
         dataSourceLabel={dataSourceLabel}
@@ -1723,12 +1751,13 @@ function AppContent() {
           <BoardSubNav
             sections={boardSections}
             activeSection={activeBoardSection}
-            badges={
-              canManageInstrumentMapping && forumPeopleWaitingCount > 0
+            badges={{
+              ...(canManageInstrumentMapping && forumPeopleWaitingCount > 0
                 ? { instruments: forumPeopleWaitingCount }
-                : undefined
-            }
-            badgeLabels={{ instruments: forumPeopleBadgeLabel }}
+                : {}),
+              ...(newReportsCount > 0 ? { feedback: newReportsCount } : {}),
+            }}
+            badgeLabels={{ instruments: forumPeopleBadgeLabel, feedback: newReportsBadgeLabel }}
             onSelect={openBoardSection}
           />
         ) : null}
