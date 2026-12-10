@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { describe, it } from "node:test";
 
-import { defaultMinEventYear, discoverConcertThreads, extractThreadTitle } from "./forum-threads.mjs";
+import { defaultMinEventYear, discoverConcertThreads, extractStartClock, extractThreadTitle } from "./forum-threads.mjs";
 
 const BASE_URL = "https://forum.example/forum";
 
@@ -44,4 +44,19 @@ test("keeps the whole thread title, including a dash", () => {
   const html = "<html><head><title>2026.12.11 Barbórka AGH - kopalnia  Wieliczka</title></head></html>";
 
   assert.equal(extractThreadTitle(html), "2026.12.11 Barbórka AGH - kopalnia Wieliczka");
+});
+
+describe("extractStartClock", () => {
+  it("reads the Godzina entry, also on the next line", () => {
+    assert.deepEqual(extractStartClock("Godzina:\n18:00 - zbiórka"), { hour: 18, minute: 0 });
+  });
+
+  it("falls back to the first line of the schedule", () => {
+    const description = "Termin: 11.12.2026 (piątek)\n10:00 - zbiórka w kotłowni\nok. 12:45 - koncert w A0";
+    assert.deepEqual(extractStartClock(description), { hour: 10, minute: 0 });
+  });
+
+  it("does not read a date as a time", () => {
+    assert.equal(extractStartClock("04.12 - próba\nTermin: 04.12.2026"), null);
+  });
 });

@@ -33,6 +33,15 @@ export function extractThreadTitle(html) {
   return normalizeWhitespace(load(html)("title").text());
 }
 
+// When the event starts: the "Godzina:" entry, otherwise the first line of the
+// schedule ("10:00 - zbiórka w kotłowni"). null when the post names no time.
+export function extractStartClock(description) {
+  const match =
+    /godzina:\s*(\d{1,2})(?:(?::|\.)?(\d{2}))?/i.exec(description) ??
+    /^[ \t]*(?:ok\.?[ \t]*|godz\.?[ \t]*)?([01]?\d|2[0-3]):([0-5]\d)[ \t]*[-–—]/im.exec(description);
+  return match ? { hour: Number.parseInt(match[1], 10), minute: Number.parseInt(match[2] ?? "0", 10) } : null;
+}
+
 function extractTitleYear(title) {
   const match = /^(\d{4})\./.exec(title);
   return match ? Number.parseInt(match[1], 10) : null;

@@ -48,7 +48,16 @@ function allNewsEntries(): NewsEntry[] {
       ),
       tour: "feedback",
     },
+    {
+      id: 3,
+      date: "2026-12-10",
+      title: tr("Zmiany w wydarzeniach", "Changes in events"),
+      body: tr(
+        "Gdy organizator zmieni godziny, miejsce lub opis, dostaniesz powiadomienie, a wydarzenie będzie przez 3 dni oznaczone „Zmienione”. Powiadomienia włączysz w Ja → Powiadomienia.",
+        "When the organiser changes the time, place or description you get a notification, and the event is marked “Changed” for 3 days. Turn notifications on in Me → Notifications.",
+      ),
+    },
   ];
 }
 
-export const LATEST_NEWS_ID = 2;
+export const LATEST_NEWS_ID = 3;

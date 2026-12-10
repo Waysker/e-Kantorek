@@ -1,11 +1,13 @@
 import { Pressable, Text, View } from "react-native";
 
 import type { EventListItem } from "../domain/models";
-import { appLocaleTag } from "../i18n";
+import { useEventChange } from "../events/eventChanges";
+import { appLocaleTag, tr } from "../i18n";
 import { colors, themedStyles } from "../theme/theme";
 import { stripTitleDatePrefix } from "../utils/format";
 import { listRowStyles } from "./Card";
 import { StatusPill } from "./StatusPill";
+import { Tag } from "./Tag";
 
 const TZ = "Europe/Warsaw";
 const WEEKDAY = new Intl.DateTimeFormat(appLocaleTag, { timeZone: TZ, weekday: "short" });
@@ -34,6 +36,7 @@ type EventRowProps = {
 export function EventRow({ event, onPress, index, dateStyle = "anchor", isPast }: EventRowProps) {
   const date = new Date(event.startsAt);
   const time = TIME.format(date);
+  const isChanged = useEventChange(event.id) !== undefined;
   const meta =
     dateStyle === "inline"
       ? `${DATE.format(date)} · ${time}${event.venue ? ` · ${event.venue}` : ""}`
@@ -62,6 +65,7 @@ export function EventRow({ event, onPress, index, dateStyle = "anchor", isPast }
         <Text style={styles.meta} numberOfLines={1}>
           {meta}
         </Text>
+        {isChanged ? <Tag label={tr("Zmienione", "Changed")} style={styles.changedTag} /> : null}
       </View>
       <StatusPill status={event.attendanceStatus} />
     </Pressable>
@@ -106,6 +110,10 @@ const styles = themedStyles((colors) => ({
     lineHeight: 20,
     fontWeight: "600",
     color: colors.ink,
+  },
+  changedTag: {
+    alignSelf: "flex-start",
+    marginTop: 2,
   },
   mutedText: {
     color: colors.muted,

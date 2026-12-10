@@ -1,5 +1,6 @@
 // Push notifications (Partytura → Patterns → Notifications, Kantorek):
-// "Nowe wydarzenie: …" for every forum event the app has not seen before, and
+// "Nowe wydarzenie: …" for every forum event the app has not seen before,
+// "Zmiana: …" when an upcoming one is edited (migration 052), and
 // "Nowy wpis: <autor>" for every new Kantorek post (migration 035). pg_cron calls it every few
 // minutes (schedule_push_new_events, migration 034); a run with nothing new only
 // reads the snapshot.
@@ -14,11 +15,15 @@
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 
 import {
+  buildChangePayloads,
   buildPayloads,
+  descriptionLines,
   buildFeedbackPayloads,
   buildFeedbackReplyPayloads,
   buildPostPayloads,
   stripTitleDatePrefix,
+  type ChangedEvent,
+  type EventContent,
   type NewPost,
   type NotificationPayload,
 } from "./notificationText.ts";
@@ -99,7 +104,9 @@ function vapidKeys(): VapidKeys {
   return { publicKey: VAPID_PUBLIC_KEY, privateKey: VAPID_PRIVATE_KEY, subject: VAPID_SUBJECT };
 }
 
-async function loadSnapshotEvents(client: SupabaseAdminClient): Promise<SnapshotEvent[]> {
+type Snapshot = { events: SnapshotEvent[]; details: Record<string, { description?: unknown }> };
+
+async function loadSnapshot(client: SupabaseAdminClient): Promise<Snapshot> {
   const { data, error } = await client
     .from("forum_snapshot_cache")
     .select("payload")
@@ -108,8 +115,12 @@ async function loadSnapshotEvents(client: SupabaseAdminClient): Promise<Snapshot
   if (error) {
     throw new HttpError(500, "snapshot_read_failed", error.message);
   }
-  const events = (data?.payload as { events?: unknown } | null)?.events;
-  return Array.isArray(events) ? (events as SnapshotEvent[]) : [];
+  const payload = data?.payload as { events?: unknown; eventDetailsById?: Snapshot["details"] } | null;
+  const events = payload?.events;
+  return {
+    events: Array.isArray(events) ? (events as SnapshotEvent[]) : [],
+    details: payload?.eventDetailsById ?? {},
+  };
 }
 
 async function loadSubscriptions(
@@ -221,7 +232,7 @@ async function deliver(
 }
 
 async function runNewEvents(client: SupabaseAdminClient, dryRun: boolean) {
-  const snapshotEvents = await loadSnapshotEvents(client);
+  const { events: snapshotEvents } = await loadSnapshot(client);
   if (snapshotEvents.length === 0) {
     // An empty or broken snapshot must not reset anything.
     return { status: "ok", new_events: 0, note: "snapshot_empty" };
@@ -311,6 +322,95 @@ async function runNewEvents(client: SupabaseAdminClient, dryRun: boolean) {
     new_events: unseen.length,
     announced: announce.length,
     announced_events: announce.map((event) => stripTitleDatePrefix(event.title)),
+    subscriptions: subscriptions.length,
+    ...result,
+  };
+}
+
+// What the sync writes when it could not read the first post: not an edit.
+const NO_DESCRIPTION = "No event description was found in the forum thread.";
+const WARSAW_DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Warsaw" });
+
+// Edits of events today or ahead (migration 052). Runs after runNewEvents, so a
+// brand new event is stored here without being announced a second time.
+async function runChangedEvents(client: SupabaseAdminClient, dryRun: boolean) {
+  const snapshot = await loadSnapshot(client);
+  const today = WARSAW_DAY.format(new Date());
+  const upcoming = snapshot.events
+    .map((event) => {
+      const id = text(event.id);
+      return {
+        id,
+        title: text(event.title),
+        startsAt: new Date(text(event.startsAt)),
+        venue: text(event.venue),
+        description: descriptionLines(String(snapshot.details[id]?.description ?? "")),
+      };
+    })
+    .filter(
+      (event) =>
+        FORUM_EVENT_ID.test(event.id) &&
+        event.title &&
+        event.description &&
+        event.description !== NO_DESCRIPTION &&
+        Number.isFinite(event.startsAt.getTime()) &&
+        WARSAW_DAY.format(event.startsAt) >= today,
+    );
+  if (upcoming.length === 0) {
+    return { changed: 0 };
+  }
+
+  if (dryRun) {
+    const { data, error } = await client
+      .from("push_forum_events_seen")
+      .select("event_id,content")
+      .in("event_id", upcoming.map((event) => event.id));
+    if (error) {
+      return { skipped: "changes_not_installed" };
+    }
+    const stored = new Map(
+      (data ?? []).map((row: { event_id: string; content: EventContent | null }) => [row.event_id, row.content]),
+    );
+    const pending = upcoming.filter((event) => {
+      const old = stored.get(event.id);
+      return old && (old.title !== event.title || old.venue !== event.venue || old.description !== event.description);
+    });
+    return {
+      changed: pending.length,
+      payloads: buildChangePayloads(
+        pending.map((event) => ({ ...event, previousDescription: stored.get(event.id)?.description ?? "" })),
+      ),
+    };
+  }
+
+  const { data, error } = await client.rpc("claim_event_changes", {
+    p_events: upcoming.map(({ id, title, venue, description }) => ({ id, title, venue, description })),
+  });
+  if (error) {
+    if (/claim_event_changes|does not exist|schema cache/i.test(error.message)) {
+      return { skipped: "changes_not_installed" };
+    }
+    throw new HttpError(500, "changes_claim_failed", error.message);
+  }
+  const previous = new Map(
+    ((data ?? []) as Array<{ event_id: string; previous: EventContent }>).map((row) => [row.event_id, row.previous]),
+  );
+  const changed: ChangedEvent[] = upcoming
+    .filter((event) => previous.has(event.id))
+    .map((event) => ({ ...event, previousDescription: previous.get(event.id)?.description ?? "" }));
+  if (changed.length === 0) {
+    return { changed: 0 };
+  }
+
+  // Same switch as new events (Ja → Powiadomienia).
+  const subscriptions = await loadSubscriptions(client, { topic: "new_event" });
+  const result =
+    subscriptions.length > 0
+      ? await deliver(client, subscriptions, buildChangePayloads(changed))
+      : { delivered: 0, failed: 0, removed_subscriptions: 0, errors: [] };
+  return {
+    changed: changed.length,
+    changed_events: changed.map((event) => stripTitleDatePrefix(event.title)),
     subscriptions: subscriptions.length,
     ...result,
   };
@@ -540,10 +640,11 @@ Deno.serve(async (request) => {
     }
     const dryRun = body.dryRun === true;
     const events = await runNewEvents(client, dryRun);
+    const changes = await runChangedEvents(client, dryRun);
     const posts = await runNewPosts(client, dryRun);
     const feedback = await runNewFeedback(client, dryRun);
     const replies = await runFeedbackReplies(client, dryRun);
-    return jsonResponse({ ...events, posts, feedback, replies });
+    return jsonResponse({ ...events, changes, posts, feedback, replies });
   } catch (error) {
     if (error instanceof HttpError) {
       return jsonResponse({ status: "error", code: error.code, message: error.message }, error.status);
