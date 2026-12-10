@@ -16,6 +16,7 @@ import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supa
 import {
   buildPayloads,
   buildFeedbackPayloads,
+  buildFeedbackReplyPayloads,
   buildPostPayloads,
   stripTitleDatePrefix,
   type NewPost,
@@ -459,6 +460,48 @@ async function runNewFeedback(client: SupabaseAdminClient, dryRun: boolean) {
   };
 }
 
+// Answers to reports (migration 051): each claimed once, pushed to the author's
+// own devices.
+async function runFeedbackReplies(client: SupabaseAdminClient, dryRun: boolean) {
+  if (dryRun) {
+    const { count, error } = await client
+      .from("feedback_reports")
+      .select("id", { count: "exact", head: true })
+      .not("reply_at", "is", null)
+      .is("reply_notified_at", null);
+    return error ? { skipped: "replies_not_installed" } : { pending_replies: count ?? 0 };
+  }
+  const { data, error } = await client.rpc("claim_feedback_replies_for_push");
+  if (error) {
+    if (/claim_feedback_replies_for_push|does not exist|schema cache/i.test(error.message)) {
+      return { skipped: "replies_not_installed" };
+    }
+    throw new HttpError(500, "replies_claim_failed", error.message);
+  }
+  const rows = (data ?? []) as Array<{
+    id: string;
+    author_id: string;
+    status: string;
+    note: string | null;
+    body: string;
+    fresh: boolean;
+  }>;
+  const totals = { delivered: 0, failed: 0, removed_subscriptions: 0 };
+  const errors: Array<{ status: number; body: string }> = [];
+  for (const row of rows.filter((reply) => reply.fresh)) {
+    const subscriptions = await loadSubscriptions(client, { profileId: row.author_id });
+    if (subscriptions.length === 0) {
+      continue;
+    }
+    const result = await deliver(client, subscriptions, buildFeedbackReplyPayloads([row]));
+    totals.delivered += result.delivered;
+    totals.failed += result.failed;
+    totals.removed_subscriptions += result.removed_subscriptions;
+    errors.push(...result.errors);
+  }
+  return { new_replies: rows.length, ...totals, errors: errors.slice(0, 5) };
+}
+
 async function runTest(client: SupabaseAdminClient, profileId: string) {
   const subscriptions = await loadSubscriptions(client, { profileId });
   if (subscriptions.length === 0) {
@@ -499,7 +542,8 @@ Deno.serve(async (request) => {
     const events = await runNewEvents(client, dryRun);
     const posts = await runNewPosts(client, dryRun);
     const feedback = await runNewFeedback(client, dryRun);
-    return jsonResponse({ ...events, posts, feedback });
+    const replies = await runFeedbackReplies(client, dryRun);
+    return jsonResponse({ ...events, posts, feedback, replies });
   } catch (error) {
     if (error instanceof HttpError) {
       return jsonResponse({ status: "error", code: error.code, message: error.message }, error.status);

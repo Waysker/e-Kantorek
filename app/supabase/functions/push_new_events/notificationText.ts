@@ -9,6 +9,8 @@ export type NotificationPayload = {
   postId?: string;
   /** A new report for admins: tap opens Zarząd → Zgłoszenia (sw.js → ?feedback=1). */
   feedback?: boolean;
+  /** An answer to the member's own report: tap opens it (sw.js → ?feedback=mine). */
+  feedbackReply?: boolean;
   tag: string;
 };
 
@@ -167,5 +169,24 @@ export function buildFeedbackPayloads(reports: NewFeedback[]): NotificationPaylo
     body: feedbackPreview(report.body),
     feedback: true,
     tag: `feedback-${report.id}`,
+  }));
+}
+
+export type FeedbackReply = { id: string; status: string; note: string | null; body: string };
+
+const REPLY_STATUS: Record<string, string> = {
+  new: "Czeka",
+  planned: "W planach",
+  done: "Zrobione",
+  declined: "Nie zrobimy",
+};
+
+// The answer if there is one, otherwise which report it is about.
+export function buildFeedbackReplyPayloads(replies: FeedbackReply[]): NotificationPayload[] {
+  return replies.map((reply) => ({
+    title: "Odpowiedź na Twoje zgłoszenie",
+    body: `${REPLY_STATUS[reply.status] ?? reply.status}: ${feedbackPreview(reply.note ?? reply.body)}`,
+    feedbackReply: true,
+    tag: `feedback-reply-${reply.id}`,
   }));
 }

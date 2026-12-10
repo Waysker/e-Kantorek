@@ -11,6 +11,8 @@ export type MyFeedback = {
   status: FeedbackStatus;
   note: string | null;
   createdAt: string;
+  /** An answer the author has not seen yet (migration 051). */
+  unseenReply?: boolean;
 };
 
 export type InboxFeedback = MyFeedback & {
@@ -57,6 +59,13 @@ export async function loadFeedbackInbox(): Promise<InboxFeedback[]> {
 
 export async function setFeedbackStatus(id: string, status: FeedbackStatus, note: string): Promise<void> {
   const { error } = await client().rpc("admin_set_feedback", { p_id: id, p_status: status, p_note: note });
+  if (error) {
+    throw error;
+  }
+}
+
+export async function markFeedbackRepliesSeen(): Promise<void> {
+  const { error } = await client().rpc("mark_feedback_replies_seen");
   if (error) {
     throw error;
   }
