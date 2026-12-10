@@ -49,6 +49,8 @@ import { FeedbackScreen } from "./src/screens/FeedbackScreen";
 import { FeedbackInboxScreen } from "./src/screens/FeedbackInboxScreen";
 import { NewsScreen } from "./src/screens/NewsScreen";
 import { loadFeedbackInbox } from "./src/feedback/feedbackApi";
+import { useFeedbackReplies } from "./src/feedback/useFeedbackReplies";
+import { FeedbackReplyCard } from "./src/ui/FeedbackReplyCard";
 import { NewsCard } from "./src/ui/NewsCard";
 import { useNews } from "./src/news/newsApi";
 import { Coachmark } from "./src/ui/Coachmark";
@@ -404,6 +406,7 @@ function AppContent() {
   const authenticatedUserId =
     authState.status === "signed_in" ? authState.session.user.id : null;
   const pushNotifications = usePushNotifications(authenticatedUserId);
+  const feedbackReplies = useFeedbackReplies(authenticatedUserId, route.name);
   // Event ("forum-event-…") or Kantorek post ("post:<uuid>") to open from a tapped
   // push notification (?event= / ?post= or a message from sw.js).
   const pendingEventIdRef = useRef<string | null>(null);
@@ -529,8 +532,8 @@ function AppContent() {
       } else if (isPostId(postFromUrl)) {
         pendingEventIdRef.current = `post:${postFromUrl}`;
         setPendingEventTick((tick) => tick + 1);
-      } else if (feedbackFromUrl === "1") {
-        pendingEventIdRef.current = "feedback";
+      } else if (feedbackFromUrl === "1" || feedbackFromUrl === "mine") {
+        pendingEventIdRef.current = feedbackFromUrl === "mine" ? "feedback-reply" : "feedback";
         setPendingEventTick((tick) => tick + 1);
       }
     }
@@ -544,6 +547,9 @@ function AppContent() {
         setPendingEventTick((tick) => tick + 1);
       } else if (data?.type === "open-post" && isPostId(postId)) {
         pendingEventIdRef.current = `post:${postId}`;
+        setPendingEventTick((tick) => tick + 1);
+      } else if (data?.type === "open-feedback-reply") {
+        pendingEventIdRef.current = "feedback-reply";
         setPendingEventTick((tick) => tick + 1);
       } else if (data?.type === "open-feedback") {
         pendingEventIdRef.current = "feedback";
@@ -570,6 +576,11 @@ function AppContent() {
     const target = pendingEventIdRef.current;
     pendingEventIdRef.current = null;
     // Only a tapped notification gets here (sw.js: ?post= / ?event= / ?feedback= or a message).
+    if (target === "feedback-reply") {
+      resetToRoute({ name: "profile" });
+      pushRoute({ name: "feedback" });
+      return;
+    }
     if (target === "feedback") {
       // Admins only; anyone else lands on the "no permission" screen.
       resetToRoute({ name: "feedbackInbox" });
@@ -1452,12 +1463,19 @@ function AppContent() {
             }
             topNotice={identityNoticeNode}
             newsCard={
-              <NewsCard
-                entries={news.unseenFor(effectiveCurrentUser.role)}
-                onDismiss={news.dismiss}
-                onOpen={(entry) => entry.action && pushRoute(entry.action.route)}
-                onStartTour={(entry) => entry.tour && startTour(entry.tour)}
-              />
+              <>
+                <FeedbackReplyCard
+                  replies={feedbackReplies.replies}
+                  onOpen={() => pushRoute({ name: "feedback" })}
+                  onDismiss={feedbackReplies.dismiss}
+                />
+                <NewsCard
+                  entries={news.unseenFor(effectiveCurrentUser.role)}
+                  onDismiss={news.dismiss}
+                  onOpen={(entry) => entry.action && pushRoute(entry.action.route)}
+                  onStartTour={(entry) => entry.tour && startTour(entry.tour)}
+                />
+              </>
             }
             firstName={effectiveCurrentUser.fullName.trim().split(/\s+/)[0] || null}
             unreadNotificationsCount={unreadNotificationsCount}

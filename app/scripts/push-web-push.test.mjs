@@ -14,7 +14,7 @@ import {
   vapidAuthorization,
 } from "../supabase/functions/push_new_events/webPush.ts";
 import {
-  buildFeedbackPayloads,
+  buildFeedbackPayloads, buildFeedbackReplyPayloads,
   buildPayloads,
   buildPostPayloads,
   eventMetaLine,
@@ -209,5 +209,18 @@ describe("report notifications for admins", () => {
     assert.equal(payloads.length, 1);
     assert.equal(payloads[0].title, "5 nowych zgłoszeń");
     assert.equal(payloads[0].body, "Osoba 0, Osoba 1, Osoba 2");
+  });
+});
+
+describe("feedback reply notification", () => {
+  it("shows the status and the answer, or the report when there is no answer", () => {
+    const [answered, bare] = buildFeedbackReplyPayloads([
+      { id: "r1", status: "done", note: "Poprawione", body: "Nie działa przycisk" },
+      { id: "r2", status: "planned", note: null, body: "Ciemny motyw" },
+    ]);
+    assert.equal(answered.title, "Odpowiedź na Twoje zgłoszenie");
+    assert.equal(answered.body, "Zrobione: Poprawione");
+    assert.equal(answered.feedbackReply, true);
+    assert.equal(bare.body, "W planach: Ciemny motyw");
   });
 });

@@ -41,6 +41,7 @@ before(async () => {
   `);
   await db.exec(readFileSync(path.join(MIGRATIONS_DIR, "049_feedback.sql"), "utf8"));
   await db.exec(readFileSync(path.join(MIGRATIONS_DIR, "050_feedback_push.sql"), "utf8"));
+  await db.exec(readFileSync(path.join(MIGRATIONS_DIR, "051_feedback_reply.sql"), "utf8"));
 });
 
 after(async () => {
@@ -107,5 +108,45 @@ describe("feedback push (050)", () => {
     const rows = (await as("service_role", null, "select * from public.claim_feedback_for_push()")).rows;
     assert.equal(rows.length, 1);
     assert.equal(rows[0].fresh, false);
+  });
+});
+
+describe("feedback replies (051)", () => {
+  const claim = async () =>
+    (await as("service_role", null, "select * from public.claim_feedback_replies_for_push()")).rows;
+  const mine = async (uid) => (await rpc(uid, "select public.my_feedback() as r")).r;
+  const answer = (id, status, note) =>
+    rpc(ADMIN, "select public.admin_set_feedback($1, $2, $3)", [id, status, note]);
+
+  it("announces a changed answer once, and again only after another change", async () => {
+    await claim();
+    const report = (await mine(ANNA)).find((row) => row.status === "new");
+    assert.equal(report.unseenReply, false);
+
+    await answer(report.id, "planned", "Zrobimy w styczniu");
+    assert.equal((await mine(ANNA)).find((row) => row.id === report.id).unseenReply, true);
+    const first = await claim();
+    assert.deepEqual(first.map((row) => [row.id, row.status, row.fresh]), [[report.id, "planned", true]]);
+
+    await answer(report.id, "planned", "Zrobimy w styczniu");
+    assert.equal((await claim()).length, 0);
+    await answer(report.id, "done", "Zrobimy w styczniu");
+    assert.equal((await claim()).length, 1);
+  });
+
+  it("stops once the author has seen it", async () => {
+    await rpc(ANNA, "select public.mark_feedback_replies_seen()");
+    assert.ok((await mine(ANNA)).every((row) => row.unseenReply === false));
+  });
+
+  it("does not announce an admin's answer to their own report", async () => {
+    const own = (await mine(ADMIN))[0];
+    await answer(own.id, "done", "Zrobione");
+    assert.equal((await claim()).length, 0);
+    assert.equal((await mine(ADMIN))[0].unseenReply, false);
+  });
+
+  it("only service_role claims", async () => {
+    await assert.rejects(as("authenticated", ADMIN, "select * from public.claim_feedback_replies_for_push()"), /permission denied/);
   });
 });
