@@ -75,6 +75,60 @@ export function buildPayloads(events: NewEvent[]): NotificationPayload[] {
   }));
 }
 
+// ---------------------------------------------------------------- Zmiany
+
+export type EventContent = { title: string; venue: string; description: string };
+export type ChangedEvent = NewEvent & { description: string; previousDescription: string };
+
+export function polishChangesCount(count: number): string {
+  const lastTwo = count % 100;
+  const last = count % 10;
+  if (last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14)) {
+    return `${count} zmiany w wydarzeniach`;
+  }
+  return `${count} zmian w wydarzeniach`;
+}
+
+// The description as compared between runs: trimmed lines, no blank ones, so
+// that spacing alone is not a change.
+export function descriptionLines(description: string): string {
+  return description
+    .split(/\r?\n/)
+    .map((line) => line.replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .join("\n");
+}
+
+// The first line the edit added; with none (removal, title or place), the
+// usual date · time · place.
+export function changePreview(event: ChangedEvent): string {
+  const before = new Set(event.previousDescription.split("\n"));
+  const added = event.description.split("\n").find((line) => line && !before.has(line));
+  if (!added) {
+    return eventMetaLine(event.startsAt, event.venue);
+  }
+  return added.length > 120 ? `${added.slice(0, 119).trimEnd()}…` : added;
+}
+
+export function buildChangePayloads(events: ChangedEvent[]): NotificationPayload[] {
+  if (events.length > MAX_SEPARATE_NOTIFICATIONS) {
+    const titles = events.slice(0, 3).map((event) => stripTitleDatePrefix(event.title));
+    return [
+      {
+        title: polishChangesCount(events.length),
+        body: titles.join(", ") + (events.length > titles.length ? "…" : ""),
+        tag: "event-changes",
+      },
+    ];
+  }
+  return events.map((event) => ({
+    title: `Zmiana: ${stripTitleDatePrefix(event.title)}`,
+    body: changePreview(event),
+    eventId: event.id,
+    tag: `change-${event.id}`,
+  }));
+}
+
 // ---------------------------------------------------------------- Kantorek
 
 export type NewPost = {

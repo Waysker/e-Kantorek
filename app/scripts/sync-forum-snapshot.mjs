@@ -7,6 +7,7 @@ import { combineOverrideSources, fetchRequiredOverridesRow } from "./lib/forum-o
 import {
   defaultMinEventYear,
   discoverConcertThreads,
+  extractStartClock,
   extractThreadTitle,
   normalizeWhitespace,
   resolveUrl,
@@ -932,11 +933,6 @@ function extractVenue(description) {
   return description.split("\n").find((line) => /^miejsce:/i.test(stripDiacritics(line)))?.split(":").slice(1).join(":").trim() || undefined;
 }
 
-function extractStartClock(description) {
-  const match = /godzina:\s*(\d{1,2})(?:(?::|\.)?(\d{2}))?/i.exec(description);
-  return match ? { hour: Number.parseInt(match[1], 10), minute: Number.parseInt(match[2] ?? "0", 10) } : { hour: FALLBACK_EVENT_HOUR, minute: FALLBACK_EVENT_MINUTE };
-}
-
 function extractPreview(description) {
   const lines = description.split("\n").filter(Boolean).filter((line) => !/^(termin|miejsce|pakowanie|zbiorka|soundcheck|godzina|dresscode)/i.test(stripDiacritics(line).toLowerCase()));
   const source = lines.join(" ") || description.replace(/\n/g, " ");
@@ -1048,7 +1044,7 @@ function createSquad(eventId, pollOptions, usersByKey) {
 function buildEvent(rawThread, currentUser, usersByKey) {
   const opener = rawThread.posts[0];
   const description = opener?.bodyText ?? "No event description was found in the forum thread.";
-  const startsAt = rawThread.titleDate ? toWarsawIso({ ...rawThread.titleDate, ...extractStartClock(description) }) : opener?.createdAt ?? new Date().toISOString();
+  const startsAt = rawThread.titleDate ? toWarsawIso({ ...rawThread.titleDate, ...(extractStartClock(description) ?? { hour: FALLBACK_EVENT_HOUR, minute: FALLBACK_EVENT_MINUTE }) }) : opener?.createdAt ?? new Date().toISOString();
   const attendanceSummary = { going: 0, maybe: 0, notGoing: 0, noResponse: 0, userStatus: "no_response", userStatusLabel: "No response" };
   const attendanceGroups = [];
   for (const option of rawThread.poll?.options ?? []) {

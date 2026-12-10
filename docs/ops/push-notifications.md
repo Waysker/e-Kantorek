@@ -75,6 +75,20 @@ Z KeePassXC:
 `select cron.unschedule('push_new_events_5m');` (zapis, przez użytkownika). Aplikacja dalej
 pokazuje przełącznik, ale nic nie przychodzi; całkiem: usuń zmienną GitHub i zrób deploy.
 
+## Zmiany w wydarzeniach (migracja 052)
+
+Gdy organizator poprawi pierwszy post wątku (albo tytuł lub miejsce) wydarzenia od dziś w przód,
+`push_new_events` wysyła „Zmiana: <tytuł bez daty>” z pierwszą dopisaną linią (bez niej: data,
+godzina, miejsce). Ten sam przełącznik co nowe wydarzenia. Liczy się każda edycja, także literówka.
+Przez 3 dni wydarzenie ma w aplikacji tag „Zmienione”, a dopisane linie opisu są wyróżnione
+(RPC `recent_event_changes()`).
+
+- Stan: `push_forum_events_seen.content` (co mówiło wydarzenie); pierwsze zobaczenie tylko zapisuje.
+- Wdrożenie: `git pull --ff-only`, potem `bash deploy/orbit/push-event-changes-setup.sh`.
+- Wymuszenie powiadomienia, jakby ktoś właśnie dopisał linię:
+  `bash deploy/orbit/push-event-force.sh forum-event-1115 'bloczki'` (linie opisu pasujące do wzorca
+  są usuwane z zapisanej treści, więc przebieg uznaje je za nowe).
+
 ## Metryki dla administratora (migracja 046)
 
 „Zarząd” → „Powiadomienia” (tylko `admin`): kto ma włączone powiadomienia i na czym, oraz

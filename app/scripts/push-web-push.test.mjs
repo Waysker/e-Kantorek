@@ -15,7 +15,9 @@ import {
 } from "../supabase/functions/push_new_events/webPush.ts";
 import {
   buildFeedbackPayloads, buildFeedbackReplyPayloads,
+  buildChangePayloads,
   buildPayloads,
+  descriptionLines,
   buildPostPayloads,
   eventMetaLine,
   polishEventsCount,
@@ -222,5 +224,36 @@ describe("feedback reply notification", () => {
     assert.equal(answered.body, "Zrobione: Poprawione");
     assert.equal(answered.feedbackReply, true);
     assert.equal(bare.body, "W planach: Ciemny motyw");
+  });
+});
+
+describe("event change notifications", () => {
+  const changed = (previousDescription, description) => ({
+    id: "forum-event-1115",
+    title: "2026.12.11 Barbórka AGH Krakus + Senat",
+    startsAt: new Date("2026-12-11T10:00:00+01:00"),
+    venue: "",
+    previousDescription,
+    description,
+  });
+
+  it("shows the line the edit added", () => {
+    assert.deepEqual(buildChangePayloads([changed("10:00 - zbiórka", "10:00 - zbiórka\nPo graniu będą bloczki")]), [
+      {
+        title: "Zmiana: Barbórka AGH Krakus + Senat",
+        body: "Po graniu będą bloczki",
+        eventId: "forum-event-1115",
+        tag: "change-forum-event-1115",
+      },
+    ]);
+  });
+
+  it("falls back to date and time when nothing was added", () => {
+    const [payload] = buildChangePayloads([changed("10:00 - zbiórka\nobiad", "10:00 - zbiórka")]);
+    assert.equal(payload.body, "pt. 11.12 · 10:00");
+  });
+
+  it("does not count spacing as a change", () => {
+    assert.equal(descriptionLines(" a  b \r\n\r\nc"), "a b\nc");
   });
 });

@@ -11,6 +11,7 @@ import {
 import type { AttendanceStatus, EventDetail } from "../domain/models";
 import { getForumThreadUrl, openForumThread } from "../domain/forumLinks";
 import { cleanSetlistLabel, isPlaceholderSetlist } from "../domain/setlist";
+import { markChangedLines, useEventChange } from "../events/eventChanges";
 import { tr } from "../i18n";
 import { colors, themedStyles } from "../theme/theme";
 import { tokens } from "../theme/tokens";
@@ -20,6 +21,7 @@ import { formatDateLabel, formatRelativeLabel, stripTitleDatePrefix } from "../u
 import type { AttendanceSummaryFocusStatus } from "../ui/AttendanceSummaryStrip";
 import { Icon } from "../ui/Icon";
 import { StatusPill, statusMeta } from "../ui/StatusPill";
+import { Tag } from "../ui/Tag";
 
 type EventDetailScreenProps = {
   event: EventDetail;
@@ -148,6 +150,7 @@ export function EventDetailScreen({
 
   const forumUrl = getForumThreadUrl(event.id);
   const needsDeclaration = event.attendanceStatus === "no_response";
+  const previousDescription = useEventChange(event.id);
   const summary = event.attendanceSummary;
   const stats: Array<{
     key: AttendanceStatus;
@@ -340,8 +343,18 @@ export function EventDetailScreen({
 
               {event.description ? (
                 <View style={styles.card}>
-                  <Text style={styles.kicker}>{tr("Opis", "Details")}</Text>
-                  <Text style={styles.bodyText}>{event.description}</Text>
+                  <View style={styles.cardHeaderRow}>
+                    <Text style={styles.kicker}>{tr("Opis", "Details")}</Text>
+                    {previousDescription !== undefined ? <Tag label={tr("Zmienione", "Changed")} /> : null}
+                  </View>
+                  <Text style={styles.bodyText}>
+                    {markChangedLines(event.description, previousDescription).map((line, index) => (
+                      <Text key={index}>
+                        {index > 0 ? "\n" : ""}
+                        <Text style={line.changed ? styles.changedLine : undefined}>{line.text}</Text>
+                      </Text>
+                    ))}
+                  </Text>
                 </View>
               ) : null}
 
@@ -603,6 +616,10 @@ const styles = themedStyles((colors) => ({
   },
   reminderFeedbackError: {
     color: colors.dangerInk,
+  },
+  changedLine: {
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: tokens.radii.sm,
   },
   bodyText: {
     fontSize: tokens.typography.body,

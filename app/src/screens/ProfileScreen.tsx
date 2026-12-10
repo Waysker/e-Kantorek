@@ -334,7 +334,7 @@ export function ProfileScreen({
                 </View>
               ) : (
                 ([
-                  ["new_event", tr("Nowe wydarzenia", "New events")],
+                  ["new_event", tr("Nowe wydarzenia i zmiany", "New events and changes")],
                   ["new_post", tr("Nowe wpisy w Kantorku", "New posts in Kantorek")],
                 ] as const).map(([topic, label]) => {
                   const on = pushNotifications.state === "on" && pushNotifications.topics.includes(topic);
