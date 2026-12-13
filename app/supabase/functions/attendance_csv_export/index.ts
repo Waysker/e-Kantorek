@@ -367,7 +367,7 @@ async function authorizeRequestToken(params: {
   if (profileError) {
     throw new HttpError(500, "profile_role_load_failed", profileError.message);
   }
-  if (profile?.access_status && profile.access_status !== "approved") {
+  if (profileData?.access_status && profileData.access_status !== "approved") {
     throw new HttpError(403, "not_approved", "This account has no access.");
   }
 
