@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 
+import { loadAccountRequests, type AccountRequest } from "../auth/accountRequests";
 import { supabaseAuthClient } from "../auth/supabaseAuthClient";
 import {
   compareBySurname,
@@ -19,6 +20,7 @@ import { EmptyState } from "../ui/EmptyState";
 import { Notice } from "../ui/Notice";
 import { TextField } from "../ui/TextField";
 import { formatRelativeLabel } from "../utils/format";
+import { AccountRequestsSection } from "./AccountRequestsSection";
 
 type AccountLink = {
   profileId: string;
@@ -116,6 +118,7 @@ export function ForumAccountLinksPanel({ onChanged }: { onChanged?: () => void }
   const [pickingProfileId, setPickingProfileId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [showConfirmed, setShowConfirmed] = useState(false);
+  const [requests, setRequests] = useState<AccountRequest[]>([]);
 
   async function load() {
     if (!supabaseAuthClient) {
@@ -132,6 +135,12 @@ export function ForumAccountLinksPanel({ onChanged }: { onChanged?: () => void }
       setErrorMessage(tr("Nie udało się wczytać kont.", "Could not load accounts."));
       setLinks([]);
       return;
+    }
+    try {
+      setRequests(await loadAccountRequests());
+    } catch (error) {
+      console.warn("[forum-accounts] requests", error);
+      setErrorMessage(tr("Nie udało się wczytać kont czekających na dostęp.", "Could not load waiting accounts."));
     }
     setLinks(parseLinks(linksResult.data));
     // The board picks for others, so "taken" by this viewer does not apply here.
@@ -195,9 +204,17 @@ export function ForumAccountLinksPanel({ onChanged }: { onChanged?: () => void }
     );
   }
 
-  const toConfirm = links.filter((link) => link.status === "proposed").sort(compareLinksBySurname);
-  const unlinked = links.filter((link) => link.status === null).sort(compareLinksBySurname);
-  const confirmed = links.filter((link) => link.status === "verified").sort(compareLinksBySurname);
+  // Accounts that are not in have their own lists at the top.
+  const outside = new Set(requests.map((request) => request.profileId));
+  const members = links.filter((link) => !outside.has(link.profileId));
+  const toConfirm = members.filter((link) => link.status === "proposed").sort(compareLinksBySurname);
+  const unlinked = members.filter((link) => link.status === null).sort(compareLinksBySurname);
+  const confirmed = members.filter((link) => link.status === "verified").sort(compareLinksBySurname);
+
+  function linkOf(profileId: string): ForumPerson | null {
+    const uid = links?.find((link) => link.profileId === profileId)?.forumUid;
+    return people.find((person) => person.forumUid === uid) ?? null;
+  }
 
   function renderPicker(link: AccountLink) {
     const key = nameKey(query);
@@ -316,6 +333,18 @@ export function ForumAccountLinksPanel({ onChanged }: { onChanged?: () => void }
     <View style={styles.wrapper}>
       {errorMessage ? <Notice tone="error">{errorMessage}</Notice> : null}
       {infoMessage ? <Notice tone="success">{infoMessage}</Notice> : null}
+
+      <AccountRequestsSection
+        requests={requests}
+        people={people}
+        linkedUids={linkedUids}
+        linkOf={linkOf}
+        onDecided={async (message) => {
+          setInfoMessage(message);
+          await load();
+          onChanged?.();
+        }}
+      />
 
       <Text style={styles.kicker}>
         {tr(`Do potwierdzenia · ${toConfirm.length}`, `To confirm · ${toConfirm.length}`)}

@@ -1,6 +1,6 @@
 # Zatwierdzanie kont przez zarząd (projekt)
 
-Stan: **zatwierdzanie kont niewdrożone** (2026-12-13), wdrożony tylko krok 0. Nowe konto nie widzi danych orkiestry, dopóki nie zatwierdzi go zarząd. Pilnuje tego baza, ekran tylko to pokazuje.
+Stan (2026-12-13): na orbit są kroki 053 i 054; **zatwierdzanie kont jest w kodzie, ale niewdrożone** (migracje 055 i 056). Nowe konto nie widzi danych orkiestry, dopóki nie zatwierdzi go zarząd. Pilnuje tego baza, ekran tylko to pokazuje.
 
 ## Stan na produkcji (odczyt, 2026-12-13)
 
@@ -34,7 +34,11 @@ where n.nspname = 'public' and p.prosecdef and p.prorettype <> 'trigger'::regtyp
   and has_function_privilege('anon', p.oid, 'execute');
 ```
 
-## Model (migracja `054_account_approval.sql`)
+## Rola przy rejestracji (054, wdrożone)
+
+Produkcja miała starszą wersję `handle_new_auth_user_profile`, która brała rolę z danych rejestracji. `054_signup_role_member.sql` przywraca wersję z migracji 019 i wymusza `member` przy wstawianiu profilu przez klienta.
+
+## Model (migracje `055_account_approval.sql` i `056_account_approval_storage.sql`)
 
 - `profiles.access_status`: `pending` (domyślnie) | `approved` | `blocked`, do tego `access_decided_at`, `access_decided_by`.
 - `blocked` służy do odrzucenia obcego i odebrania dostępu byłemu członkowi. Konta nie kasujemy.
@@ -46,12 +50,13 @@ Status jest osobno od `profile_forum_links.status`, bo ktoś bez konta na forum 
 
 ### Gdzie sprawdzać
 
+Zamiast sprawdzenia w każdej funkcji RPC jest jedno przed każdym żądaniem API: `require_approved_request` (`pgrst.db_pre_request` roli `authenticator`). Niezatwierdzonemu zostają tylko `/profiles` (własny wiersz) i `/rpc/my_account_access`, więc nowe RPC są chronione same. Tabele i tak dostają `is_approved()`; nowa tabela musi go użyć, a Storage i funkcje Edge z `service_role` trzeba sprawdzać osobno.
+
 | Miejsce | Zmiana |
 |---|---|
 | Polityki `select` z `using (true)`: `forum_snapshot_cache`, `members`, `events`, `attendance_entries`, `app_attendance_entries`, `attendance_exclusions`, `attendance_sheet_cache`, `sheet_member_rows`, `sync_runs`, `sync_issues`, `forum_instrument_overrides`, 7 tabel `feed_*` | `using ((select public.is_approved()))` |
 | Storage `feed` i `avatars`: odczyt i wgrywanie | warunek `is_approved()` |
-| `feed_require_uid()`, `forum_identity_require_caller()` | wyjątek `not_approved` dla niezatwierdzonych (jedno miejsce dla większości RPC) |
-| Pozostałe RPC `security definer` dostępne dla `authenticated` (m.in. `recent_event_changes`, `record_activity`, `register_push_subscription`, `set_my_avatar`, ponaglenia, panele zarządu) | jawne sprawdzenie w funkcji |
+| Wszystkie RPC i tabele przez API | `require_approved_request` |
 | `attendance_write_sheet_first`, `attendance_csv_export` (omijają RLS kluczem `service_role`) | odmowa 403 obok sprawdzenia roli |
 | `push_new_events` | wysyłka tylko do zatwierdzonych (także subskrypcje sprzed blokady) |
 
@@ -75,14 +80,14 @@ Nowy ekran i karta najpierw trafiają do design systemu „Partytura” (za zgod
 
 ## Kolejność wdrożenia
 
+
 1. Migracja 053 (krok 0), zrobione.
-2. Aplikacja i funkcje Edge (działają także bez 054).
-3. Migracja 054, od razu potem przejrzenie kolejki.
-4. Kontrola kontem testowym `pending`: tabele i pliki zwracają pusto lub odmowę, RPC `not_approved`; po „Wpuść” wszystko wraca. Test SQL powinien też wyliczać polityki `select` z `using (true)` i kończyć się błędem, gdy jakaś zostanie.
+2. Migracja 054 (rola przy rejestracji), zrobione.
+3. Aplikacja i funkcje Edge `push_new_events`, `attendance_write_sheet_first`, `attendance_csv_export` (działają także bez 055).
+4. Migracja 055 (jako `postgres`), potem 056 (jako `supabase_admin`), od razu potem przejrzenie kolejki.
+5. Kontrola kontem testowym `pending`: tabele i pliki zwracają pusto lub odmowę, RPC `not_approved` (to potwierdza, że PostgREST wczytał `db_pre_request`); po „Wpuść” wszystko wraca.
 
-Nowa tabela lub RPC po wdrożeniu musi używać `is_approved()`.
-
-Wycofanie 054: przywrócić polityki `using (true)` i poprzednie wersje funkcji (kolumny mogą zostać).
+Wycofanie 055/056: `alter role authenticator reset pgrst.db_pre_request; notify pgrst, 'reload config';`, polityki z powrotem na `using (true)` (w Storage bez `is_approved()`); kolumny mogą zostać.
 
 ## Do decyzji
 

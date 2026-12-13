@@ -82,10 +82,13 @@ function normalizeSearchText(value: string): string {
 }
 
 // Zarząd → Osoby z forum: instruments of forum people and links of app accounts to them.
-export function InstrumentMappingScreen({ onAccountsChanged }: { onAccountsChanged?: () => void } = {}) {
+export function InstrumentMappingScreen({
+  onAccountsChanged,
+  startOnAccounts = false,
+}: { onAccountsChanged?: () => void; startOnAccounts?: boolean } = {}) {
   const { width } = useWindowDimensions();
   const isDesktop = width >= tokens.breakpoints.desktop;
-  const [activeTab, setActiveTab] = useState<PanelTab>("assign");
+  const [activeTab, setActiveTab] = useState<PanelTab>(startOnAccounts ? "accounts" : "assign");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);

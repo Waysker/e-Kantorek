@@ -30,6 +30,9 @@ import {
 import type { AppRoute, BoardSection, PrimaryTab } from "./src/navigation/routes";
 import { routeToBoardSection } from "./src/navigation/routes";
 import { BoardSubNav } from "./src/ui/BoardSubNav";
+import { useAccountAccess } from "./src/auth/accountAccess";
+import { loadAccountRequests } from "./src/auth/accountRequests";
+import { AccessGateScreen } from "./src/screens/AccessGateScreen";
 import { routeToTab } from "./src/navigation/routes";
 import { AttendanceScreen } from "./src/screens/AttendanceScreen";
 import { EventDetailScreen } from "./src/screens/EventDetailScreen";
@@ -376,7 +379,9 @@ export default function App() {
 function AppContent() {
   const statusBarStyle = getActiveColorScheme() === "dark" ? "light" : "dark";
   const [authState, setAuthState] = useState<AuthState>({ status: "checking" });
-  const news = useNews(authState.status === "signed_in");
+  const sessionUserId = authState.status === "signed_in" ? authState.session.user.id : null;
+  const account = useAccountAccess(sessionUserId);
+  const news = useNews(account.access === "approved");
   // The guided tip that is running ("Pokaż jak"), and the step it is on.
   const [tour, setTour] = useState<{ id: TourId; index: number } | null>(null);
   const [authErrorMessage, setAuthErrorMessage] = useState<string | null>(null);
@@ -398,13 +403,14 @@ function AppContent() {
   const [isChangingForumIdentity, setIsChangingForumIdentity] = useState(false);
   const [accountsToConfirmCount, setAccountsToConfirmCount] = useState(0);
   const [accountsReloadKey, setAccountsReloadKey] = useState(0);
+  const [waitingAccountsCount, setWaitingAccountsCount] = useState(0);
   // Admins: reports still marked "Czeka" (badge on Zarząd and Zgłoszenia).
   const [newReportsCount, setNewReportsCount] = useState(0);
   const route = routeStack[routeStack.length - 1] ?? ROOT_ROUTE;
   const browserHistoryRestoreRef = useRef(false);
   const isWeb = Platform.OS === "web";
-  const authenticatedUserId =
-    authState.status === "signed_in" ? authState.session.user.id : null;
+  // Null until the board lets the account in: nothing is loaded before that.
+  const authenticatedUserId = account.access === "approved" ? sessionUserId : null;
   const pushNotifications = usePushNotifications(authenticatedUserId);
   const feedbackReplies = useFeedbackReplies(authenticatedUserId, route.name);
   // Event ("forum-event-…") or Kantorek post ("post:<uuid>") to open from a tapped
@@ -521,7 +527,9 @@ function AppContent() {
     const fromUrl = url.searchParams.get("event");
     const postFromUrl = url.searchParams.get("post");
     const feedbackFromUrl = url.searchParams.get("feedback");
-    if (fromUrl !== null || postFromUrl !== null || feedbackFromUrl !== null) {
+    const accountsFromUrl = url.searchParams.get("accounts");
+    if (fromUrl !== null || postFromUrl !== null || feedbackFromUrl !== null || accountsFromUrl !== null) {
+      url.searchParams.delete("accounts");
       url.searchParams.delete("event");
       url.searchParams.delete("post");
       url.searchParams.delete("feedback");
@@ -534,6 +542,9 @@ function AppContent() {
         setPendingEventTick((tick) => tick + 1);
       } else if (feedbackFromUrl === "1" || feedbackFromUrl === "mine") {
         pendingEventIdRef.current = feedbackFromUrl === "mine" ? "feedback-reply" : "feedback";
+        setPendingEventTick((tick) => tick + 1);
+      } else if (accountsFromUrl === "1") {
+        pendingEventIdRef.current = "accounts";
         setPendingEventTick((tick) => tick + 1);
       }
     }
@@ -550,6 +561,9 @@ function AppContent() {
         setPendingEventTick((tick) => tick + 1);
       } else if (data?.type === "open-feedback-reply") {
         pendingEventIdRef.current = "feedback-reply";
+        setPendingEventTick((tick) => tick + 1);
+      } else if (data?.type === "open-accounts") {
+        pendingEventIdRef.current = "accounts";
         setPendingEventTick((tick) => tick + 1);
       } else if (data?.type === "open-feedback") {
         pendingEventIdRef.current = "feedback";
@@ -584,6 +598,11 @@ function AppContent() {
     if (target === "feedback") {
       // Admins only; anyone else lands on the "no permission" screen.
       resetToRoute({ name: "feedbackInbox" });
+      return;
+    }
+    if (target === "accounts") {
+      // Board and admins; anyone else lands on the "no permission" screen.
+      resetToRoute({ name: "instrumentMapping" });
       return;
     }
     if (target.startsWith("post:")) {
@@ -899,10 +918,17 @@ function AppContent() {
   useEffect(() => {
     if (!supabaseAuthClient || !loadedRole || !canManageInstrumentMappingByRole(normalizePrimaryRole(loadedRole))) {
       setAccountsToConfirmCount(0);
+      setWaitingAccountsCount(0);
       return;
     }
     let cancelled = false;
-    void supabaseAuthClient.rpc("list_forum_identity_links").then(({ data, error }) => {
+    void Promise.all([
+      supabaseAuthClient.rpc("list_forum_identity_links"),
+      loadAccountRequests().catch((error) => {
+        console.warn("[account-access] count", error);
+        return [];
+      }),
+    ]).then(([{ data, error }, requests]) => {
       if (cancelled) {
         return;
       }
@@ -911,8 +937,12 @@ function AppContent() {
         setAccountsToConfirmCount(0);
         return;
       }
-      const rows = Array.isArray(data) ? (data as Array<{ status?: unknown }>) : [];
-      setAccountsToConfirmCount(rows.filter((row) => row.status === "proposed").length);
+      setWaitingAccountsCount(requests.filter((request) => request.status === "pending").length);
+      const outside = new Set(requests.map((request) => request.profileId));
+      const rows = Array.isArray(data) ? (data as Array<{ profile_id?: unknown; status?: unknown }>) : [];
+      setAccountsToConfirmCount(
+        rows.filter((row) => row.status === "proposed" && !outside.has(String(row.profile_id))).length,
+      );
     });
     return () => {
       cancelled = true;
@@ -1135,6 +1165,40 @@ function AppContent() {
     );
   }
 
+  if (account.access === "checking") {
+    return renderCenteredState({
+      title: tr("Wczytywanie…", "Loading…"),
+      copy: tr("Sprawdzam konto.", "Checking your account."),
+      showSpinner: true,
+    });
+  }
+
+  if (account.access === "error") {
+    return renderCenteredState({
+      eyebrow: tr("Błąd", "Error"),
+      title: tr("Nie udało się uruchomić aplikacji.", "The app could not start."),
+      copy: tr("Sprawdź połączenie i odśwież stronę.", "Check your connection and reload."),
+    });
+  }
+
+  if (account.access !== "approved") {
+    const meta = authState.session.user.user_metadata;
+    return (
+      <SafeAreaProvider>
+        <StatusBar style={statusBarStyle} />
+        <AccessGateScreen
+          blocked={account.access === "blocked"}
+          fullName={[meta.firstName, meta.lastName].filter((part) => typeof part === "string").join(" ")}
+          instrument={typeof meta.instrument === "string" ? meta.instrument : null}
+          email={authState.session.user.email ?? null}
+          isChecking={account.isChecking}
+          onCheckAgain={account.refresh}
+          onSignOut={handleSignOut}
+        />
+      </SafeAreaProvider>
+    );
+  }
+
   if (state.status === "loading") {
     return renderCenteredState({
       title: tr("Wczytywanie…", "Loading…"),
@@ -1210,9 +1274,23 @@ function AppContent() {
     ? findUnmappedSquadMembers(eventDetailsById)
     : [];
   // "Osoby z forum" waits on two jobs: instruments to assign, account links to confirm.
-  const forumPeopleWaitingCount = unmappedMembers.length + (canManageInstrumentMapping ? accountsToConfirmCount : 0);
-  const forumPeopleBadgeLabel =
-    unmappedMembers.length > 0 && accountsToConfirmCount > 0
+  const forumPeopleWaitingCount =
+    unmappedMembers.length + (canManageInstrumentMapping ? accountsToConfirmCount + waitingAccountsCount : 0);
+  const fewWaiting =
+    waitingAccountsCount % 10 >= 2 &&
+    waitingAccountsCount % 10 <= 4 &&
+    (waitingAccountsCount % 100 < 12 || waitingAccountsCount % 100 > 14);
+  const waitingAccountsLabel =
+    waitingAccountsCount === 1
+      ? tr("1 konto czeka", "1 account waits")
+      : fewWaiting
+        ? tr(`${waitingAccountsCount} konta czekają`, `${waitingAccountsCount} accounts wait`)
+        : tr(`${waitingAccountsCount} kont czeka`, `${waitingAccountsCount} accounts wait`);
+  const forumPeopleBadgeLabel = waitingAccountsCount > 0
+    ? waitingAccountsCount === forumPeopleWaitingCount
+      ? waitingAccountsLabel
+      : tr(`${forumPeopleWaitingCount} do sprawdzenia`, `${forumPeopleWaitingCount} to check`)
+    : unmappedMembers.length > 0 && accountsToConfirmCount > 0
       ? tr(`${forumPeopleWaitingCount} do sprawdzenia`, `${forumPeopleWaitingCount} to check`)
       : accountsToConfirmCount > 0
         ? tr(`${accountsToConfirmCount} do potwierdzenia`, `${accountsToConfirmCount} to confirm`)
@@ -1728,7 +1806,10 @@ function AppContent() {
         );
       case "instrumentMapping":
         return canManageInstrumentMapping ? (
-          <InstrumentMappingScreen onAccountsChanged={() => setAccountsReloadKey((key) => key + 1)} />
+          <InstrumentMappingScreen
+            startOnAccounts={waitingAccountsCount > 0}
+            onAccountsChanged={() => setAccountsReloadKey((key) => key + 1)}
+          />
         ) : (
           <MissingEventScreen
             onBack={() => goBack({ name: "events" })}

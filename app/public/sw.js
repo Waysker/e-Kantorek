@@ -49,7 +49,7 @@ self.addEventListener("push", (event) => {
       tag: data.tag || undefined,
       icon: "./icons/icon-192.png",
       lang: "pl",
-      data: { eventId: data.eventId || null, postId: data.postId || null, feedback: data.feedback === true, feedbackReply: data.feedbackReply === true },
+      data: { eventId: data.eventId || null, postId: data.postId || null, feedback: data.feedback === true, feedbackReply: data.feedbackReply === true, accounts: data.accounts === true },
     }),
   );
 });
@@ -63,6 +63,7 @@ self.addEventListener("notificationclick", (event) => {
   const postId = data.postId || null;
   const feedback = data.feedback === true;
   const feedbackReply = data.feedbackReply === true;
+  const accounts = data.accounts === true;
   const target = new URL(self.registration.scope);
   if (eventId) {
     target.searchParams.set("event", eventId);
@@ -72,6 +73,8 @@ self.addEventListener("notificationclick", (event) => {
     target.searchParams.set("feedback", "1");
   } else if (feedbackReply) {
     target.searchParams.set("feedback", "mine");
+  } else if (accounts) {
+    target.searchParams.set("accounts", "1");
   }
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
@@ -85,6 +88,8 @@ self.addEventListener("notificationclick", (event) => {
           open.postMessage({ type: "open-feedback" });
         } else if (feedbackReply) {
           open.postMessage({ type: "open-feedback-reply" });
+        } else if (accounts) {
+          open.postMessage({ type: "open-accounts" });
         }
         return open.focus();
       }
