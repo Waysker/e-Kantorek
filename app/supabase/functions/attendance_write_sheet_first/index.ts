@@ -808,7 +808,7 @@ async function loadProfile(
 ): Promise<ProfileRow> {
   const { data, error } = await supabaseAdmin
     .from("profiles")
-    .select("id,first_name,last_name,full_name,instrument,role")
+    .select("*")
     .eq("id", profileId)
     .maybeSingle<ProfileRow>();
 
@@ -818,6 +818,11 @@ async function loadProfile(
 
   if (!data) {
     throw new HttpError(404, "profile_not_found", "Signed-in profile was not found in public.profiles.");
+  }
+
+  const access = (data as { access_status?: string }).access_status;
+  if (access && access !== "approved") {
+    throw new HttpError(403, "not_approved", "This account has no access.");
   }
 
   return data;

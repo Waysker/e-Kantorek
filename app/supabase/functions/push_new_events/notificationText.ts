@@ -11,6 +11,8 @@ export type NotificationPayload = {
   feedback?: boolean;
   /** An answer to the member's own report: tap opens it (sw.js → ?feedback=mine). */
   feedbackReply?: boolean;
+  /** A new account for the board: tap opens Osoby z forum → Konta (sw.js → ?accounts=1). */
+  accounts?: boolean;
   tag: string;
 };
 
@@ -224,6 +226,18 @@ export function buildFeedbackPayloads(reports: NewFeedback[]): NotificationPaylo
     feedback: true,
     tag: `feedback-${report.id}`,
   }));
+}
+
+export type NewAccount = { id: string; fullName: string; instrument: string };
+
+export function buildAccountRequestPayloads(accounts: NewAccount[]): NotificationPayload[] {
+  if (accounts.length === 0) {
+    return [];
+  }
+  const names = accounts.slice(0, 3).map((account) =>
+    accounts.length === 1 ? [account.fullName, account.instrument].filter(Boolean).join(" · ") : account.fullName,
+  );
+  return [{ title: "Nowe konto czeka na dostęp", body: names.join(", "), accounts: true, tag: "account-requests" }];
 }
 
 export type FeedbackReply = { id: string; status: string; note: string | null; body: string };

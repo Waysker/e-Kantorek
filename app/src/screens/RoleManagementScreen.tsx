@@ -8,6 +8,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 
+import { loadAccountRequests, setAccountAccess } from "../auth/accountRequests";
 import { supabaseAuthClient } from "../auth/supabaseAuthClient";
 import type { PrimaryRole } from "../domain/models";
 import { normalizePrimaryRole, PRIMARY_ROLE_SEQUENCE } from "../domain/roles";
@@ -18,6 +19,7 @@ import { Card, listRowStyles } from "../ui/Card";
 import { TextField } from "../ui/TextField";
 import { textStyles } from "../theme/text";
 import { Chip } from "../ui/Chip";
+import { ConfirmAction } from "../ui/ConfirmAction";
 import { Notice } from "../ui/Notice";
 import { formatRelativeLabel } from "../utils/format";
 
@@ -170,9 +172,17 @@ export function RoleManagementScreen({ currentUserId, onBack }: RoleManagementSc
       return;
     }
 
+    // Accounts waiting or without access live in Osoby z forum → Konta.
+    const outside = new Set(
+      await loadAccountRequests().then(
+        (requests) => requests.map((request) => request.profileId),
+        () => [] as string[],
+      ),
+    );
     const rawRows = (data ?? [])
       .map((row: unknown) => row as RawProfileRoleRow)
-      .filter((row: RawProfileRoleRow) => normalizeWhitespace(row.id).length > 0);
+      .filter((row: RawProfileRoleRow) => normalizeWhitespace(row.id).length > 0)
+      .filter((row: RawProfileRoleRow) => !outside.has(normalizeWhitespace(row.id)));
     // An account without a confirmed e-mail cannot sign in: keep it apart.
     setUnconfirmedProfiles(
       rawRows
@@ -258,6 +268,20 @@ export function RoleManagementScreen({ currentUserId, onBack }: RoleManagementSc
           )
         : tr("Rola została zaktualizowana.", "Role updated."),
     );
+  }
+
+  async function handleRemoveAccess(profile: ProfileRoleRow) {
+    setSavingProfileId(profile.id);
+    setErrorMessage(null);
+    setInfoMessage(null);
+    const error = await setAccountAccess(profile.id, "blocked");
+    setSavingProfileId(null);
+    if (error) {
+      setErrorMessage(tr("Nie udało się zapisać. Spróbuj ponownie.", "Could not save. Try again."));
+      return;
+    }
+    setProfiles((current) => current.filter((row) => row.id !== profile.id));
+    setInfoMessage(tr(`${profile.full_name} nie ma już dostępu.`, `${profile.full_name} has no access now.`));
   }
 
   const roleCounts = useMemo(() => {
@@ -375,7 +399,14 @@ export function RoleManagementScreen({ currentUserId, onBack }: RoleManagementSc
                     <Text style={styles.meta}>
                       {tr("Własnej roli administratora nie zmienisz tutaj.", "You can't change your own admin role here.")}
                     </Text>
-                  ) : null}
+                  ) : (
+                    <ConfirmAction
+                      label={tr("Odbierz dostęp", "Remove access")}
+                      question={tr(`Odebrać dostęp: ${profile.full_name}?`, `Remove access of ${profile.full_name}?`)}
+                      disabled={Boolean(savingProfileId)}
+                      onConfirm={() => handleRemoveAccess(profile)}
+                    />
+                  )}
                 </View>
 
                 <View style={[styles.segmented, isWide && styles.segmentedWide]} accessibilityRole="radiogroup">

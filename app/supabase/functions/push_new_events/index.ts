@@ -19,6 +19,7 @@ import {
   buildPayloads,
   descriptionLines,
   buildFeedbackPayloads,
+  buildAccountRequestPayloads,
   buildFeedbackReplyPayloads,
   buildPostPayloads,
   stripTitleDatePrefix,
@@ -142,7 +143,16 @@ async function loadSubscriptions(
   if (error) {
     throw new HttpError(500, "subscriptions_read_failed", error.message);
   }
-  const rows = (data ?? []) as unknown as SubscriptionRow[];
+  // Accounts waiting or without access get nothing (no column before migration 055).
+  const { data: outside, error: outsideError } = await client
+    .from("profiles")
+    .select("id")
+    .neq("access_status", "approved");
+  if (outsideError && !/access_status/.test(outsideError.message)) {
+    throw new HttpError(500, "access_read_failed", outsideError.message);
+  }
+  const outsideIds = new Set((outside ?? []).map((row: { id: string }) => row.id));
+  const rows = ((data ?? []) as unknown as SubscriptionRow[]).filter((row) => !outsideIds.has(row.profile_id));
   const topic = options.topic;
   return topic ? rows.filter((row) => !Array.isArray(row.topics) || row.topics.includes(topic)) : rows;
 }
@@ -602,6 +612,43 @@ async function runFeedbackReplies(client: SupabaseAdminClient, dryRun: boolean) 
   return { new_replies: rows.length, ...totals, errors: errors.slice(0, 5) };
 }
 
+// New accounts waiting for access (migration 055): one push to board and admins.
+async function runAccountRequests(client: SupabaseAdminClient, dryRun: boolean) {
+  if (dryRun) {
+    const { count, error } = await client
+      .from("profiles")
+      .select("id", { count: "exact", head: true })
+      .eq("access_status", "pending")
+      .is("access_announced_at", null);
+    return error ? { skipped: "approval_not_installed" } : { unannounced: count ?? 0 };
+  }
+  const { data, error } = await client.rpc("claim_account_requests_for_push");
+  if (error) {
+    if (/claim_account_requests_for_push|does not exist|schema cache/i.test(error.message)) {
+      return { skipped: "approval_not_installed" };
+    }
+    throw new HttpError(500, "accounts_claim_failed", error.message);
+  }
+  const rows = (data ?? []) as Array<{ id: string; full_name: string; instrument: string }>;
+  if (rows.length === 0) {
+    return { announced: 0 };
+  }
+  const { data: deciders, error: decidersError } = await client
+    .from("profiles")
+    .select("id")
+    .in("role", ["board", "admin"]);
+  if (decidersError) {
+    throw new HttpError(500, "deciders_read_failed", decidersError.message);
+  }
+  const deciderIds = new Set((deciders ?? []).map((row: { id: string }) => row.id));
+  const subscriptions = (await loadSubscriptions(client)).filter((row) => deciderIds.has(row.profile_id));
+  const payloads = buildAccountRequestPayloads(
+    rows.map((row) => ({ id: row.id, fullName: text(row.full_name), instrument: text(row.instrument) })),
+  );
+  const result = await deliver(client, subscriptions, payloads);
+  return { announced: rows.length, ...result, errors: result.errors.slice(0, 5) };
+}
+
 async function runTest(client: SupabaseAdminClient, profileId: string) {
   const subscriptions = await loadSubscriptions(client, { profileId });
   if (subscriptions.length === 0) {
@@ -644,7 +691,8 @@ Deno.serve(async (request) => {
     const posts = await runNewPosts(client, dryRun);
     const feedback = await runNewFeedback(client, dryRun);
     const replies = await runFeedbackReplies(client, dryRun);
-    return jsonResponse({ ...events, changes, posts, feedback, replies });
+    const accounts = await runAccountRequests(client, dryRun);
+    return jsonResponse({ ...events, changes, posts, feedback, replies, accounts });
   } catch (error) {
     if (error instanceof HttpError) {
       return jsonResponse({ status: "error", code: error.code, message: error.message }, error.status);

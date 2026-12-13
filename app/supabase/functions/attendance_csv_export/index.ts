@@ -360,12 +360,15 @@ async function authorizeRequestToken(params: {
 
   const { data: profileData, error: profileError } = await params.supabaseAdmin
     .from("profiles")
-    .select("role")
+    .select("*")
     .eq("id", authData.user.id)
-    .maybeSingle<ProfileRoleRow>();
+    .maybeSingle<ProfileRoleRow & { access_status?: string }>();
 
   if (profileError) {
     throw new HttpError(500, "profile_role_load_failed", profileError.message);
+  }
+  if (profileData?.access_status && profileData.access_status !== "approved") {
+    throw new HttpError(403, "not_approved", "This account has no access.");
   }
 
   const normalizedRole = normalizePrimaryRole(profileData?.role);
