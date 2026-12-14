@@ -879,10 +879,16 @@ export function AttendanceManagerScreen({ onBack }: AttendanceManagerScreenProps
     setInfoMessage(null);
     setErrorMessage(null);
     setLastSaveFeedback(null);
-    setPendingAttendanceByMemberId((current) => ({
-      ...current,
-      [memberId]: attendanceRatio,
-    }));
+    setPendingAttendanceByMemberId((current) => {
+      // Back at the saved value: nothing to save for this person. A person
+      // with no saved entry keeps a 0, because saving it writes an explicit
+      // 0.00 to the database and the sheet.
+      if (isSameAttendanceRatio(entriesByMemberId[memberId], attendanceRatio)) {
+        const { [memberId]: _unchanged, ...rest } = current;
+        return rest;
+      }
+      return { ...current, [memberId]: attendanceRatio };
+    });
   }
 
   function handleClearPendingChanges() {

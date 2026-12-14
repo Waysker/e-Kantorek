@@ -48,7 +48,6 @@ export function SectionGridPanel({ rows, onSelectSection }: SectionGridPanelProp
           <View key={`section-row-${rowIndex}`} style={styles.row}>
             {row.map((item) => {
               const isEmpty = item.totalMembers === 0;
-              const isDone = !isEmpty && item.markedMembers >= item.totalMembers;
               const progress = isEmpty ? 0 : item.markedMembers / item.totalMembers;
               return (
                 <Pressable
@@ -59,7 +58,6 @@ export function SectionGridPanel({ rows, onSelectSection }: SectionGridPanelProp
                   style={(state) => [
                     styles.tile,
                     isEmpty && styles.tileEmpty,
-                    isDone && styles.tileDone,
                     ((state as { hovered?: boolean }).hovered || state.pressed) && styles.tileHovered,
                   ]}
                 >
@@ -70,17 +68,12 @@ export function SectionGridPanel({ rows, onSelectSection }: SectionGridPanelProp
                     <Text style={styles.meta}>{tr("Brak składu", "No members")}</Text>
                   ) : (
                     <View style={styles.progressBlock}>
-                      <Text style={[styles.meta, isDone && styles.metaDone]}>
-                        {isDone ? "✓ " : ""}
+                      <Text style={styles.meta}>
                         {item.markedMembers}/{item.totalMembers}
                       </Text>
                       <View style={styles.track}>
                         <View
-                          style={[
-                            styles.fill,
-                            { width: `${Math.round(progress * 100)}%` },
-                            isDone && styles.fillDone,
-                          ]}
+                          style={[styles.fill, { width: `${Math.round(progress * 100)}%` }]}
                         />
                       </View>
                     </View>
@@ -134,10 +127,6 @@ const styles = themedStyles((colors) => ({
     backgroundColor: colors.paper,
     borderStyle: "dashed",
   },
-  tileDone: {
-    backgroundColor: colors.successSurface,
-    borderColor: colors.successSurface,
-  },
   label: {
     fontSize: 14,
     fontWeight: "600",
@@ -154,9 +143,6 @@ const styles = themedStyles((colors) => ({
     fontWeight: "600",
     color: colors.muted,
   },
-  metaDone: {
-    color: colors.successInk,
-  },
   track: {
     height: 4,
     borderRadius: 2,
@@ -167,8 +153,5 @@ const styles = themedStyles((colors) => ({
     height: 4,
     borderRadius: 2,
     backgroundColor: colors.brand,
-  },
-  fillDone: {
-    backgroundColor: colors.successInk,
   },
 }));
