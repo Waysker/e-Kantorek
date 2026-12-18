@@ -94,7 +94,6 @@ type SaveFeedback = {
   count: number;
   wasAppliedDirectly: boolean;
   timestampMs: number;
-  notes: string | null;
 };
 
 type SectionGridItem = {
@@ -1100,7 +1099,6 @@ export function AttendanceManagerScreen({ onBack }: AttendanceManagerScreenProps
         count: changedCount,
         wasAppliedDirectly: isAppliedDirectly,
         timestampMs: Date.now(),
-        notes: notes || null,
       });
     } catch (error) {
       setLastSaveFeedback(null);
@@ -1406,7 +1404,6 @@ export function AttendanceManagerScreen({ onBack }: AttendanceManagerScreenProps
                 `Zakolejkowano ${lastSaveFeedback.count} wpisów o ${formatTimeLabel(lastSaveFeedback.timestampMs)}.`,
                 `${lastSaveFeedback.count} changes queued at ${formatTimeLabel(lastSaveFeedback.timestampMs)}.`,
               )}
-          {lastSaveFeedback.notes ? ` ${lastSaveFeedback.notes}` : ""}
         </Notice>
       ) : null}
       {pendingChangesCount > 0 && !isBatchSaving ? (
