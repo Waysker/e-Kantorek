@@ -14,7 +14,7 @@ TimeoutStartSec=30min
 # The session lives in /var/lib/ekantorek-facebook-sync (owner 1000, mode 600);
 # the bot saves refreshed cookies back there.
 ExecStart=/usr/bin/docker run --rm --name ekantorek-facebook-sync \
-  --user 1000:1000 --memory 1g --shm-size 512m --cap-drop ALL --security-opt no-new-privileges \
+  --user 1000:1000 --memory 2g --shm-size 512m --cap-drop ALL --security-opt no-new-privileges \
   --env-file /etc/ekantorek/facebook-sync.env \
   -e HOME=/tmp -e FACEBOOK_STATE_FILE=/state/facebook-state.json \
   -v /home/waysker/e-Kantorek-sync:/repo -v /var/lib/ekantorek-facebook-sync:/state \
